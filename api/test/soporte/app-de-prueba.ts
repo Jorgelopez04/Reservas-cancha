@@ -15,6 +15,7 @@ import {
   FUENTE_FESTIVOS,
   type FuenteFestivos,
 } from '../../src/modulos/festivos/fuente-festivos.js';
+import { RELOJ, type Reloj } from '../../src/nucleo/disponibilidad/puertos.js';
 import { crearBaseDePrueba } from './base-de-prueba.js';
 import { crearEmisorDeTokens } from './tokens-de-prueba.js';
 
@@ -32,6 +33,15 @@ export class FuenteFestivosFalsa implements FuenteFestivos {
   }
 }
 
+/** Reloj que las pruebas fijan; por defecto, la hora real. */
+export class RelojFalso implements Reloj {
+  fijo: Date | null = null;
+
+  ahora(): Date {
+    return this.fijo ?? new Date();
+  }
+}
+
 /**
  * La app completa (guards, validación, módulos) sobre PGlite, con tokens
  * firmados por una clave de prueba y Nager.Date simulado.
@@ -42,6 +52,7 @@ export async function crearAppDePrueba(
   const pg: PGlite = await crearBaseDePrueba();
   const emisor = await crearEmisorDeTokens();
   const festivos = new FuenteFestivosFalsa();
+  const reloj = new RelojFalso();
 
   const modulo = await Test.createTestingModule({
     imports: [AppModule],
@@ -53,6 +64,8 @@ export async function crearAppDePrueba(
     .useValue(emisor.verificador)
     .overrideProvider(FUENTE_FESTIVOS)
     .useValue(festivos)
+    .overrideProvider(RELOJ)
+    .useValue(reloj)
     .compile();
 
   const app: INestApplication<App> = modulo.createNestApplication();
@@ -82,6 +95,7 @@ export async function crearAppDePrueba(
     app,
     pg,
     festivos,
+    reloj,
     firmar: emisor.firmar,
     crearUsuario,
     cerrar,
