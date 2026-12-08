@@ -61,6 +61,9 @@ Plataforma de reservas de escenarios deportivos con asistente de IA. Proyecto de
 | Turnos | Bloques de 1 hora que empiezan en hora en punto. Mínimo 1 hora, máximo 3 seguidas |
 | Deportes | Fútbol 5, 7 y 11, baloncesto, voleibol y tenis |
 | Canchas | El administrador define cuántas hay de cada deporte. Cada cancha es independiente; no hay canchas compartidas |
+| Sede | Una sola sede por ahora; el admin edita nombre, dirección y horario. El modelo ya admite varias |
+| Quitar una cancha | Nunca se borra: se desactiva. Si tiene reservas vigentes a futuro, no se deja y el admin decide qué hacer con ellas |
+| Cambios de horario | Un horario nuevo no puede dejar por fuera reservas ya hechas |
 | Antelación | Se puede reservar hasta 30 días antes y como tarde antes de que empiece el turno |
 | Dinero | Pesos colombianos, en enteros |
 
@@ -112,4 +115,5 @@ Plataforma de reservas de escenarios deportivos con asistente de IA. Proyecto de
 | Acceso a datos | RLS activado sin políticas públicas | Nadie entra a la base de datos sin pasar por la API |
 | Fotos | Supabase Storage privado con URLs firmadas (máx. 5 fotos de 5 MB) | Las fotos no pasan por la API; el mismo patrón sirve con S3 |
 | APIs externas | Nager.Date (festivos), Resend (correo), Wompi en modo pruebas (pagos) | |
+| Festivos | Se descargan de Nager.Date y se guardan en la base: al arrancar (año actual y siguiente, si faltan) y cada 1 de diciembre. Si Nager falla, 3 reintentos; si un año sigue faltando, la reserva responde 503 | Nunca se cobra un festivo como día entre semana. El admin puede agregar festivos locales, y la sincronización no los toca |
 | App | Flutter (web, Android e iOS) | |

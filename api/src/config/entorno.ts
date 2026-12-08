@@ -18,6 +18,13 @@ export const esquemaEntorno = z.object({
 
   SUPABASE_URL: z.url({ protocol: /^https$/ }),
 
+  // API pública de festivos. Se puede cambiar para apuntar a un servidor propio.
+  NAGER_DATE_URL: z
+    .url({ protocol: /^https?$/ })
+    .default('https://date.nager.at'),
+  // Al arrancar, descarga los festivos del año actual y del siguiente si faltan.
+  FESTIVOS_SINCRONIZAR_AL_ARRANCAR: z.stringbool().default(true),
+
   OBSERVE_APP_KEY: z.string().optional(),
   OBSERVE_APP_SECRET: z.string().optional(),
 });

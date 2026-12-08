@@ -1,16 +1,6 @@
-import type { PGlite } from '@electric-sql/pglite';
-import { Controller, Get, type INestApplication } from '@nestjs/common';
-import { getDrizzleToken } from '@nestjs/drizzle';
-import { Test } from '@nestjs/testing';
-import { drizzle } from 'drizzle-orm/pglite';
+import { Controller, Get } from '@nestjs/common';
 import { generateKeyPair } from 'jose';
-import request from 'supertest';
-import type { App } from 'supertest/types.js';
-import { AppModule } from '../src/app.module.js';
-import { configurarApp } from '../src/configurar-app.js';
-import { VERIFICADOR_TOKENS } from '../src/modulos/auth/verificador-tokens.js';
-import { crearBaseDePrueba } from './soporte/base-de-prueba.js';
-import { crearEmisorDeTokens } from './soporte/tokens-de-prueba.js';
+import { type AppDePrueba, crearAppDePrueba } from './soporte/app-de-prueba.js';
 
 /** Ruta que alguien olvidó proteger: no declara permiso. */
 @Controller('prueba-sin-permiso')
@@ -22,49 +12,19 @@ class RutaSinPermisoController {
 }
 
 describe('Autenticación y permisos (e2e)', () => {
-  let app: INestApplication<App>;
-  let pg: PGlite;
-  let firmar: Awaited<ReturnType<typeof crearEmisorDeTokens>>['firmar'];
+  let prueba: AppDePrueba;
+  let firmar: AppDePrueba['firmar'];
+  let crearUsuario: AppDePrueba['crearUsuario'];
+  const http = () => prueba.http();
 
   beforeAll(async () => {
-    pg = await crearBaseDePrueba();
-    const emisor = await crearEmisorDeTokens();
-    firmar = emisor.firmar;
-
-    const modulo = await Test.createTestingModule({
-      imports: [AppModule],
-      controllers: [RutaSinPermisoController],
-    })
-      .overrideProvider(getDrizzleToken())
-      .useValue(drizzle({ client: pg }))
-      .overrideProvider(VERIFICADOR_TOKENS)
-      .useValue(emisor.verificador)
-      .compile();
-
-    app = modulo.createNestApplication();
-    configurarApp(app);
-    await app.init();
+    prueba = await crearAppDePrueba({
+      controladoresExtra: [RutaSinPermisoController],
+    });
+    ({ firmar, crearUsuario } = prueba);
   });
 
-  afterAll(async () => {
-    await app.close();
-    if (!pg.closed) await pg.close();
-  });
-
-  async function crearUsuario(nombre: string, rol = 'cliente') {
-    const { rows } = await pg.query<{ id: string }>(
-      `insert into auth.users (email, raw_user_meta_data)
-       values ($1, $2) returning id`,
-      [`${crypto.randomUUID()}@prueba.co`, JSON.stringify({ nombre })],
-    );
-    const id = rows[0].id;
-    if (rol !== 'cliente') {
-      await pg.query('update perfiles set rol = $1 where id = $2', [rol, id]);
-    }
-    return { id, token: await firmar(id) };
-  }
-
-  const http = () => request(app.getHttpServer());
+  afterAll(() => prueba.cerrar());
 
   // -------------------------------------------------------------
   describe('autenticación', () => {

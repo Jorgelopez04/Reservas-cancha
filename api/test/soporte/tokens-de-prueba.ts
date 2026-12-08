@@ -10,7 +10,7 @@ import { VerificadorJwtSupabase } from '../../src/modulos/auth/verificador-token
 export const EMISOR_DE_PRUEBA = 'https://proyecto.supabase.co/auth/v1';
 const ID_CLAVE = 'clave-de-prueba';
 
-interface OpcionesToken {
+export interface OpcionesToken {
   audiencia?: string;
   emisor?: string;
   /** Segundos desde la época Unix, o una duración como '1h'. */
