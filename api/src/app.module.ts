@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
+import { ResilienceModule } from '@nestjs/resilience';
+import { ScheduleModule } from '@nestjs/schedule';
 import { esquemaEntorno } from './config/entorno.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
@@ -38,6 +40,17 @@ import { ObserveModule } from './observe.js';
     }),
     DatabaseModule,
     HealthModule,
+    // Tareas programadas (sincronización anual de festivos).
+    ScheduleModule.forRoot(),
+    // Reintentos y tiempos límite para servicios externos.
+    ResilienceModule.forRoot({
+      presets: {
+        nager: {
+          timeout: '5s',
+          retry: { attempts: 3, backoff: { delay: '500ms', maxDelay: '4s' } },
+        },
+      },
+    }),
 
     // Núcleo genérico
     RecursosModule,

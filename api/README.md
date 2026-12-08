@@ -56,6 +56,37 @@ Las pruebas e2e de `test/auth.e2e-spec.ts` firman sus propios tokens con una cla
 - Los permisos de cada rol están en `src/modulos/permisos/permisos.ts`. Una ruta declara lo que pide con `@RequierePermiso(...)`, `@CualquierUsuario()` o `@Public()`; si no declara nada, responde 403.
 - Para dar el primer rol de administrador, ejecuta `supabase/scripts/asignar-admin.sql` en el SQL Editor de Supabase.
 
+## Endpoints
+
+Todos van con el prefijo `/api` y piden token, salvo `/health` y `/ready`. La documentación completa está en `/docs` (Swagger).
+
+| Método y ruta | Quién | Qué hace |
+|---|---|---|
+| `GET /yo` | Cualquier usuario | Perfil, rol y permisos |
+| `PATCH /usuarios/:id/rol` | Admin | Asigna un rol |
+| `GET /sede` | Todos | Nombre, dirección y horario |
+| `PATCH /sede` | Admin | Cambia los datos de la sede (409 si el horario deja reservas por fuera) |
+| `GET /recursos` | Todos | Canchas activas (`?tipo=futbol_5`; el admin puede pedir `?incluirInactivos=true`) |
+| `GET /recursos/:id` | Todos | Una cancha |
+| `POST /recursos` | Admin | Crea una cancha |
+| `PATCH /recursos/:id` | Admin | Cambia nombre o ubicación |
+| `POST /recursos/:id/desactivar` | Admin | Desactiva (409 si tiene reservas vigentes a futuro) |
+| `POST /recursos/:id/activar` | Admin | Vuelve a activar |
+| `GET /tarifas` | Todos | Precio por hora de cada deporte |
+| `PATCH /tarifas/:codigo` | Admin | Cambia la tarifa entre semana o la de fin de semana y festivo |
+| `GET /alquileres` | Todos | Implementos y sus precios |
+| `PATCH /alquileres/:codigo` | Admin | Cambia nombre, precio o si está disponible |
+| `GET /festivos?anio=2027` | Todos | Festivos del año |
+| `POST /festivos` | Admin | Agrega un festivo local |
+| `DELETE /festivos/:fecha` | Admin | Borra un festivo local (los oficiales no se borran) |
+| `POST /festivos/sincronizar` | Admin | Vuelve a descargar los festivos oficiales de un año |
+
+## Festivos (Nager.Date)
+
+[Nager.Date](https://date.nager.at) es una API pública y gratuita, sin clave, que devuelve los festivos oficiales de un país y un año (`GET /api/v3/PublicHolidays/2027/CO`). Para Colombia ya trae los festivos trasladados al lunes (Ley Emiliani).
+
+La API no la consulta en cada reserva: guarda los festivos en la tabla `festivos`. Los descarga al arrancar (año actual y siguiente, si faltan) y cada 1 de diciembre, con `@nestjs/schedule`. Cada descarga tiene 5 s de límite y hasta 3 intentos, con `@nestjs/resilience`. Un 4xx no se reintenta.
+
 ## Estructura
 
 ```
