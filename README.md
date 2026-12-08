@@ -109,6 +109,9 @@ Plataforma de reservas de escenarios deportivos con asistente de IA. Proyecto de
 | Alquileres | Se cobran por reserva, no por hora | Precio bajo, como se decidió |
 | Arquitectura | Monolito modular; hexagonal solo en el núcleo | Deja lista la fase 4 sin complicar los módulos simples |
 | Otros negocios | Núcleo genérico (recurso, reserva, disponibilidad, tarifa) y reglas por negocio con el patrón Strategy | Admitir después restaurantes, locales o parqueaderos |
+| Disponibilidad | Por día y deporte: todas las canchas con el estado de cada turno (libre, ocupado o pasado), para cualquier día de hoy a 30 días. No muestra quién reservó | La app la pinta como una grilla; los datos de los clientes no se exponen |
+| Cotización | Endpoint aparte que calcula el precio con su desglose sin reservar nada | El cliente ve el precio antes de confirmar; la reserva usa el mismo cálculo |
+| Reglas incumplidas | Responden 422 con el código de la regla (`duracion`, `fuera_de_horario`, `ya_empezo`…) | La app puede mostrar un mensaje claro para cada caso |
 | Login | Supabase Auth (correo, recuperación, Google); la API verifica el JWT localmente con las claves públicas del proyecto (JWKS) | Mismo flujo que el proyecto TRAZA, sin llamar a Supabase en cada petición |
 | Rol | Se lee de la tabla `perfiles` en cada petición, no del token | Un cambio de rol o un bloqueo aplica de inmediato |
 | Permisos | RBAC: cada rol tiene una lista de permisos y cada ruta pide un permiso; una ruta sin permiso declarado se niega | Agregar un rol no obliga a cambiar las rutas, y olvidar proteger una ruta no la deja abierta |

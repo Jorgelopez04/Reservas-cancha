@@ -76,6 +76,8 @@ Todos van con el prefijo `/api` y piden token, salvo `/health` y `/ready`. La do
 | `PATCH /tarifas/:codigo` | Admin | Cambia la tarifa entre semana o la de fin de semana y festivo |
 | `GET /alquileres` | Todos | Implementos y sus precios |
 | `PATCH /alquileres/:codigo` | Admin | Cambia nombre, precio o si está disponible |
+| `GET /disponibilidad?fecha=2027-03-12&tipo=futbol_5` | Todos | Canchas del deporte y el estado de cada turno ese día (de hoy a 30 días) |
+| `POST /cotizaciones` | Todos | Precio de una reserva con su desglose, sin reservar |
 | `GET /festivos?anio=2027` | Todos | Festivos del año |
 | `POST /festivos` | Admin | Agrega un festivo local |
 | `DELETE /festivos/:fecha` | Admin | Borra un festivo local (los oficiales no se borran) |
@@ -94,9 +96,21 @@ src/
 ├── config/            variables de entorno validadas con Zod
 ├── database/          conexión a PostgreSQL y esquema de Drizzle
 ├── health/            /health y /ready
-├── nucleo/            núcleo genérico (hexagonal): recursos, reservas, disponibilidad, tarifas
-├── negocios/canchas/  reglas propias de las canchas (patrón Strategy)
-└── modulos/           auth, permisos, pagos, deudas, notificaciones, festivos
+├── comun/             utilidades compartidas (fechas, filtro de reglas incumplidas)
+├── nucleo/            núcleo genérico
+│   ├── dominio/       reglas puras: tiempo local, tipo de día, turnos, precio y el contrato Strategy
+│   ├── disponibilidad/ casos de uso, puertos y adaptadores (Drizzle, festivos, reloj)
+│   ├── recursos/      sede y canchas
+│   ├── reservas/
+│   └── tarifas/       tarifas y alquileres
+├── negocios/canchas/  reglas de las canchas (implementa el contrato Strategy)
+└── modulos/           auth, permisos, usuarios, festivos, pagos, deudas, notificaciones
 ```
+
+### Arquitectura del núcleo (hexagonal)
+
+- `nucleo/dominio/` es código puro: no importa Nest ni Drizzle, y se prueba con pruebas unitarias.
+- Los casos de uso (`DisponibilidadService`) piden lo que necesitan por **puertos** (`puertos.ts`): catálogo, ocupaciones, festivos y reloj. Los **adaptadores** (`adaptadores/`) los implementan con PostgreSQL o con otros módulos. En las pruebas se reemplazan, por ejemplo con un reloj fijo.
+- Cada negocio implementa `ReglasDeNegocio`, el patrón Strategy. `RegistroDeNegocios` elige la estrategia según `tipos_recurso.negocio`. Para agregar otro negocio se escribe su estrategia y se registra; el núcleo no cambia.
 
 Las decisiones del proyecto y el diagrama de arquitectura están en el README de la raíz del repositorio.
