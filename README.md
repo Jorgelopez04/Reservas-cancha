@@ -1,0 +1,115 @@
+# Reservas
+
+Plataforma de reservas de escenarios deportivos con asistente de IA. Proyecto de portafolio que trabaja IA aplicada, concurrencia, arquitectura y nube.
+
+> En construcción. Fase actual: **1, reservas con concurrencia resuelta**.
+
+## Estructura del repositorio
+
+| Carpeta | Contenido |
+|---|---|
+| `api/` | Backend en NestJS 12 (TypeScript) |
+| `supabase/` | Configuración de Supabase y migraciones SQL |
+| `app/` | App multiplataforma en Flutter (pendiente) |
+| `mcp/` | Servidor MCP del asistente (fase 2) |
+| `infra/` | Terraform para AWS (fase 3) |
+| `docs/` | Diagramas y capturas. Modelo de datos: [`docs/modelo-de-datos.md`](docs/modelo-de-datos.md) |
+
+## Puesta en marcha
+
+1. Crear dos proyectos en Supabase: `reservas-dev` y `reservas-test`.
+2. Copiar `api/.env.example` como `api/.env` (proyecto dev) y como `api/.env.test` (proyecto test), y llenar los valores.
+3. Instalar dependencias:
+
+   ```bash
+   npm install
+   cd api && npm install
+   ```
+
+4. Vincular la CLI con el proyecto y aplicar las migraciones:
+
+   ```bash
+   npx supabase login
+   npx supabase link --project-ref <ref-del-proyecto>
+   npx supabase db push --remote
+   ```
+
+5. Crear la primera cuenta (registro en la app o en Supabase Auth) y darle el rol de administrador con `supabase/scripts/asignar-admin.sql` en el SQL Editor de Supabase. Las cuentas nuevas siempre nacen como cliente; después el administrador asigna los demás roles con `PATCH /api/usuarios/:id/rol`.
+
+6. Arrancar la API:
+
+   ```bash
+   cd api && npm run start:dev
+   ```
+
+   Documentación de la API en `http://localhost:3000/docs`.
+
+## Fases
+
+1. Reservas con concurrencia resuelta (sin reservas solapadas) y pruebas.
+2. Asistente de IA (API de Claude con tool use y servidor MCP) y sus evaluaciones.
+3. Despliegue en AWS con pipeline, Terraform y seguridad.
+4. Monolito modular y microservicios.
+
+## Decisiones
+
+### Negocio
+
+| Tema | Decisión |
+|---|---|
+| Horario | 6:00 a 23:00, hora de Colombia (`America/Bogota`) |
+| Turnos | Bloques de 1 hora que empiezan en hora en punto. Mínimo 1 hora, máximo 3 seguidas |
+| Deportes | Fútbol 5, 7 y 11, baloncesto, voleibol y tenis |
+| Canchas | El administrador define cuántas hay de cada deporte. Cada cancha es independiente; no hay canchas compartidas |
+| Antelación | Se puede reservar hasta 30 días antes y como tarde antes de que empiece el turno |
+| Dinero | Pesos colombianos, en enteros |
+
+**Tarifas por hora (COP).** Editables por el administrador. El precio queda fijo en la reserva al crearla.
+
+| Deporte | Entre semana | Fin de semana / festivo |
+|---|---|---|
+| Fútbol 5 | 100.000 | 130.000 |
+| Fútbol 7 | 150.000 | 190.000 |
+| Fútbol 11 | 300.000 | 380.000 |
+| Baloncesto | 60.000 | 75.000 |
+| Voleibol | 50.000 | 65.000 |
+| Tenis | 45.000 | 60.000 |
+
+**Alquileres.** Se agregan al reservar y se pagan con la reserva: balón 10.000 y petos 5.000 por turno.
+
+**Pago.** Completo para confirmar la reserva (pago simulado con Wompi en modo pruebas). Una reserva sin pagar se libera 2 horas antes del inicio; si se reserva con menos de 2 horas de anticipación, hay que pagar en el momento.
+
+**Cancelación.** Con 5 horas o más de anticipación se devuelve todo. Con menos, no hay devolución.
+
+**Asistencia.** El coordinador marca si el cliente llegó desde 15 minutos después del inicio. Si no llegó, pierde lo pagado y no queda debiendo. Si el coordinador no informa nada, se asume que asistió.
+
+**Daños y deudas.** El coordinador reporta el daño con fotos de evidencia y el administrador le pone el valor. Eso genera una deuda con plazo de 72 horas; si vence, se suma una multa del 20 %. Con una deuda vencida, el cliente no puede reservar hasta pagar.
+
+### Roles
+
+| Rol | Puede |
+|---|---|
+| Cliente | Consultar disponibilidad, reservar, cancelar y pagar |
+| Coordinador | Ver quién tiene la reserva de cada cancha, marcar asistencia y reportar daños con fotos |
+| Administrador | Gestionar la plataforma: canchas, tarifas, festivos y valor de los daños |
+
+### Técnicas
+
+| Tema | Decisión | Motivo |
+|---|---|---|
+| Backend | NestJS 12 (ESM, Vitest) | Módulos, inyección de dependencias y paquetes oficiales para casi todo |
+| Base de datos | PostgreSQL en Supabase, en la nube | Sin Docker en el equipo de desarrollo |
+| Esquema | Migraciones SQL con la CLI de Supabase | Control total sobre restricciones, RLS y funciones |
+| Consultas | Drizzle ORM | Consultas tipadas y transacciones explícitas |
+| Pruebas | PGlite (PostgreSQL dentro del proceso) para esquema y restricciones; proyecto de Supabase separado para concurrencia | Pruebas rápidas sin Docker; la concurrencia necesita conexiones simultáneas reales |
+| Solapes | Restricción `EXCLUDE` de PostgreSQL sobre (cancha, rango de tiempo) | La garantía queda en la base, aunque lleguen peticiones simultáneas |
+| Alquileres | Se cobran por reserva, no por hora | Precio bajo, como se decidió |
+| Arquitectura | Monolito modular; hexagonal solo en el núcleo | Deja lista la fase 4 sin complicar los módulos simples |
+| Otros negocios | Núcleo genérico (recurso, reserva, disponibilidad, tarifa) y reglas por negocio con el patrón Strategy | Admitir después restaurantes, locales o parqueaderos |
+| Login | Supabase Auth (correo, recuperación, Google); la API verifica el JWT localmente con las claves públicas del proyecto (JWKS) | Mismo flujo que el proyecto TRAZA, sin llamar a Supabase en cada petición |
+| Rol | Se lee de la tabla `perfiles` en cada petición, no del token | Un cambio de rol o un bloqueo aplica de inmediato |
+| Permisos | RBAC: cada rol tiene una lista de permisos y cada ruta pide un permiso; una ruta sin permiso declarado se niega | Agregar un rol no obliga a cambiar las rutas, y olvidar proteger una ruta no la deja abierta |
+| Acceso a datos | RLS activado sin políticas públicas | Nadie entra a la base de datos sin pasar por la API |
+| Fotos | Supabase Storage privado con URLs firmadas (máx. 5 fotos de 5 MB) | Las fotos no pasan por la API; el mismo patrón sirve con S3 |
+| APIs externas | Nager.Date (festivos), Resend (correo), Wompi en modo pruebas (pagos) | |
+| App | Flutter (web, Android e iOS) | |

@@ -1,0 +1,32 @@
+# Dependencias
+node_modules/
+
+# Compilados y reportes
+dist/
+coverage/
+*.tsbuildinfo
+
+# Variables de entorno: nunca se suben. Solo el ejemplo.
+.env
+.env.*
+!.env.example
+
+# Certificados y llaves
+*.pem
+*.key
+*.crt
+
+# Editor y sistema
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Instrucciones locales para asistentes de IA (no se suben)
+.claude/
+CLAUDE.md
+AGENTS.md

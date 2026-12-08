@@ -1,0 +1,13 @@
+{
+  "name": "reservas",
+  "private": true,
+  "description": "Plataforma de reservas de escenarios deportivos con asistente de IA",
+  "scripts": {
+    "db:link": "supabase link",
+    "db:push": "supabase db push --remote",
+    "db:nueva-migracion": "supabase migration new"
+  },
+  "devDependencies": {
+    "supabase": "^3.5.0"
+  }
+}
