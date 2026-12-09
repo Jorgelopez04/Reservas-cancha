@@ -8,17 +8,25 @@ import { PasarelaWompi } from './pasarela-wompi.js';
 import { PagosController } from './pagos.controller.js';
 import { PagosRepositorio } from './pagos.repositorio.js';
 import { PagosService } from './pagos.service.js';
+import { EjecutorReembolsos } from './ejecutor-reembolsos.js';
+import { ReembolsosController } from './reembolsos.controller.js';
+import { ReembolsosRepositorio } from './reembolsos.repositorio.js';
+import { ReembolsosService } from './reembolsos.service.js';
 
 /**
- * Cobro de reservas con Wompi (Web Checkout) o con la pasarela simulada.
- * Los reembolsos se ejecutan en el paso 8.
+ * Cobro de reservas con Wompi (Web Checkout) o con la pasarela simulada, y
+ * la cola de reembolsos que una tarea envía a la pasarela.
  */
 @Module({
   imports: [DisponibilidadModule],
-  controllers: [PagosController],
+  // ReembolsosController va primero: su ruta `reembolsos` no debe caer en `:id`.
+  controllers: [ReembolsosController, PagosController],
   providers: [
     PagosRepositorio,
     PagosService,
+    ReembolsosRepositorio,
+    ReembolsosService,
+    EjecutorReembolsos,
     {
       provide: PASARELA_DE_PAGOS,
       inject: [ConfigService],
@@ -41,5 +49,6 @@ import { PagosService } from './pagos.service.js';
       },
     },
   ],
+  exports: [ReembolsosService],
 })
 export class PagosModule {}

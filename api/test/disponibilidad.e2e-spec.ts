@@ -48,8 +48,9 @@ describe('Disponibilidad y cotización (e2e)', () => {
     pagoVenceEn: string | null = null,
   ) {
     await prueba.pg.query(
-      `insert into reservas (cliente_id, recurso_id, inicio, fin, estado, precio_recurso, pago_vence_en)
-       values ($1, $2, $3, $4, $5, 100000, $6)`,
+      `insert into reservas (cliente_id, recurso_id, inicio, fin, estado, precio_recurso, pago_vence_en, cancelada_en)
+       values ($1, $2, $3, $4, $5::text, 100000, $6,
+               case when $5::text = 'cancelada' then now() end)`,
       [idCliente, recursoId, inicio, fin, estado, pagoVenceEn],
     );
   }

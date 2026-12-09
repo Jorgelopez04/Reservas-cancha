@@ -2,10 +2,14 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import {
   ErrorPasarela,
+  ESTADOS_REEMBOLSO,
   ESTADOS_TRANSACCION,
+  type EventoPasarela,
   EventoInvalido,
   type PasarelaDePagos,
+  type ReembolsoPasarela,
   type SolicitudCheckout,
+  type SolicitudReembolso,
   type TransaccionPasarela,
 } from './pasarela.js';
 
@@ -28,6 +32,15 @@ const transaccionWompi = z.object({
   amount_in_cents: z.number().int(),
   currency: z.string(),
   created_at: z.string().optional(),
+});
+
+// El id llega como número al crear el reembolso y como texto después.
+const reembolsoWompi = z.object({
+  id: z.union([z.string().min(1), z.number().int()]).transform(String),
+  transaction_id: z.string().min(1),
+  status: z.enum(ESTADOS_REEMBOLSO),
+  amount_in_cents: z.number().int(),
+  references: z.array(z.string()).nullish(),
 });
 
 const eventoWompi = z.object({
@@ -85,17 +98,12 @@ export class PasarelaWompi implements PasarelaDePagos {
     referencia: string,
     signal?: AbortSignal,
   ): Promise<TransaccionPasarela | null> {
-    const url = new URL(
-      `${this.config.urlApi.replace(/\/$/, '')}/transactions`,
-    );
+    const url = this.url('/transactions');
     url.searchParams.set('reference', referencia);
 
     const respuesta = await fetch(url, {
       signal,
-      headers: {
-        accept: 'application/json',
-        authorization: `Bearer ${this.config.llavePrivada}`,
-      },
+      headers: this.cabeceras(),
     });
     if (!respuesta.ok) {
       throw new ErrorPasarela(respuesta.status);
@@ -113,7 +121,7 @@ export class PasarelaWompi implements PasarelaDePagos {
     return elegida ? aTransaccion(elegida) : null;
   }
 
-  leerEvento(cuerpo: unknown): TransaccionPasarela | null {
+  leerEvento(cuerpo: unknown): EventoPasarela | null {
     const evento = eventoWompi.safeParse(cuerpo);
     if (!evento.success) {
       throw new EventoInvalido('El evento no tiene el formato de Wompi');
@@ -135,8 +143,69 @@ export class PasarelaWompi implements PasarelaDePagos {
       throw new EventoInvalido('El evento es de otro ambiente');
     }
 
-    if (evento.data.event !== 'transaction.updated') return null;
-    return aTransaccion(transaccionWompi.parse(data.transaction));
+    switch (evento.data.event) {
+      case 'transaction.updated':
+        return {
+          tipo: 'transaccion',
+          transaccion: aTransaccion(transaccionWompi.parse(data.transaction)),
+        };
+      case 'refund.updated':
+        return {
+          tipo: 'reembolso',
+          reembolso: aReembolso(reembolsoWompi.parse(data.refund)),
+        };
+      default:
+        return null;
+    }
+  }
+
+  async reembolsar(
+    { idTransaccion, montoCentavos, referencia }: SolicitudReembolso,
+    signal?: AbortSignal,
+  ): Promise<ReembolsoPasarela> {
+    const respuesta = await fetch(this.url('/refunds'), {
+      method: 'POST',
+      signal,
+      headers: { ...this.cabeceras(), 'content-type': 'application/json' },
+      body: JSON.stringify({
+        transaction_id: idTransaccion,
+        amount_in_cents: montoCentavos,
+        references: [referencia],
+      }),
+    });
+    return this.leerReembolso(respuesta);
+  }
+
+  async consultarReembolso(
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<ReembolsoPasarela> {
+    const respuesta = await fetch(
+      this.url(`/refunds/${encodeURIComponent(id)}`),
+      { signal, headers: this.cabeceras() },
+    );
+    return this.leerReembolso(respuesta);
+  }
+
+  private async leerReembolso(respuesta: Response) {
+    if (!respuesta.ok) {
+      throw new ErrorPasarela(respuesta.status);
+    }
+    const { data } = z
+      .object({ data: reembolsoWompi })
+      .parse(await respuesta.json());
+    return aReembolso(data);
+  }
+
+  private url(ruta: string) {
+    return new URL(`${this.config.urlApi.replace(/\/$/, '')}${ruta}`);
+  }
+
+  private cabeceras() {
+    return {
+      accept: 'application/json',
+      authorization: `Bearer ${this.config.llavePrivada}`,
+    };
   }
 }
 
@@ -166,6 +235,16 @@ function aTransaccion(
     estado: t.status,
     montoCentavos: t.amount_in_cents,
     moneda: t.currency,
+  };
+}
+
+function aReembolso(r: z.infer<typeof reembolsoWompi>): ReembolsoPasarela {
+  return {
+    id: r.id,
+    idTransaccion: r.transaction_id,
+    estado: r.status,
+    montoCentavos: r.amount_in_cents,
+    ...(r.references && { referencias: r.references }),
   };
 }
 

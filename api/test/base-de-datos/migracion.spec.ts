@@ -63,8 +63,9 @@ describe('Migración: modelo inicial', () => {
   }: DatosReserva) {
     return db.query<{ id: string; precio_total: number }>(
       `insert into reservas
-         (cliente_id, recurso_id, inicio, fin, estado, precio_recurso, precio_alquileres, pago_vence_en)
-       values ($1, $2, $3, $4, $5, 100000, 15000, $6)
+         (cliente_id, recurso_id, inicio, fin, estado, precio_recurso, precio_alquileres, pago_vence_en, cancelada_en)
+       values ($1, $2, $3, $4, $5::text, 100000, 15000, $6,
+               case when $5::text = 'cancelada' then now() end)
        returning id, precio_total`,
       [clienteId, recursoId, inicio, fin, estado, pagoVenceEn],
     );
@@ -505,6 +506,44 @@ describe('Migración: modelo inicial', () => {
 
       expect(await codigoDeError(insertarPago())).toBe(ERRORES_PG.unico);
     });
+
+    it('un cobro admite un solo reembolso, y un reembolso apunta a su cobro', async () => {
+      const {
+        rows: [cobro],
+      } = await db.query<{ id: string }>(
+        `insert into pagos (reserva_id, tipo, monto, estado, referencia)
+         values ($1, 'cobro', 115000, 'aprobado', $2) returning id`,
+        [reservaId, crypto.randomUUID()],
+      );
+      const reembolsar = (original: string | null) =>
+        db.query(
+          `insert into pagos (reserva_id, tipo, monto, referencia, pago_original_id)
+           values ($1, 'reembolso', 115000, $2, $3)`,
+          [reservaId, crypto.randomUUID(), original],
+        );
+
+      await reembolsar(cobro.id);
+      expect(await codigoDeError(reembolsar(cobro.id))).toBe(ERRORES_PG.unico);
+      expect(await codigoDeError(reembolsar(null))).toBe(ERRORES_PG.check);
+    });
+  });
+
+  it('una reserva cancelada exige la fecha de cancelación, y solo ella la tiene', async () => {
+    const recursoId = await crearRecurso();
+    const clienteId = await crearUsuario();
+    const insertar = (estado: string, canceladaEn: string | null) =>
+      db.query(
+        `insert into reservas (cliente_id, recurso_id, inicio, fin, estado, precio_recurso, cancelada_en)
+         values ($1, $2, $3, $4, $5, 100000, $6)`,
+        [clienteId, recursoId, hora(7), hora(8), estado, canceladaEn],
+      );
+
+    expect(await codigoDeError(insertar('cancelada', null))).toBe(
+      ERRORES_PG.check,
+    );
+    expect(
+      await codigoDeError(insertar('confirmada', new Date().toISOString())),
+    ).toBe(ERRORES_PG.check);
   });
 
   // -------------------------------------------------------------

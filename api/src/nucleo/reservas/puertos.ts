@@ -23,6 +23,8 @@ export interface ReservaGuardada extends Intervalo {
   precioAlquileres: number;
   precioTotal: number;
   pagoVenceEn: Date | null;
+  canceladaEn: Date | null;
+  motivoCancelacion: string | null;
   creadoEn: Date;
   recurso: {
     id: string;
@@ -36,6 +38,18 @@ export interface ReservaGuardada extends Intervalo {
     precioUnitario: number;
   }[];
 }
+
+/** Lo que se necesita saber de una reserva para cancelarla. */
+export interface ReservaACancelar extends Intervalo {
+  id: string;
+  clienteId: string;
+  estado: EstadoReserva;
+  pagoVenceEn: Date | null;
+  /** `tipos_recurso.negocio`, para elegir sus reglas. */
+  negocio: string;
+}
+
+export type MotivoDevolucion = 'cancelada_por_cliente' | 'cancelada_por_admin';
 
 /** Operaciones que solo tienen sentido dentro de la transacción de reserva. */
 export interface OperacionesReserva {
@@ -62,6 +76,27 @@ export interface OperacionesReserva {
   ): Promise<void>;
   /** Inserta la reserva. Lanza `TurnoOcupado` si choca con otra vigente. */
   insertar(reserva: NuevaReserva): Promise<string>;
+
+  /**
+   * Bloquea la reserva hasta el fin de la transacción: dos cancelaciones, o
+   * una cancelación y un pago, se atienden una después de la otra.
+   */
+  bloquearReserva(id: string): Promise<ReservaACancelar | null>;
+  cancelar(
+    id: string,
+    datos: { porId: string; motivo: string | null; ahora: Date },
+  ): Promise<void>;
+  /** Anula los cobros que la reserva tenía pendientes en la pasarela. */
+  anularCobrosPendientes(reservaId: string): Promise<void>;
+  /**
+   * Deja en cola el reembolso de lo que la reserva tenía pagado, en esta
+   * misma transacción. Devuelve el monto que se va a devolver.
+   */
+  encolarReembolsos(
+    reservaId: string,
+    motivo: MotivoDevolucion,
+    ahora: Date,
+  ): Promise<number>;
 }
 
 export interface AlmacenReservas {

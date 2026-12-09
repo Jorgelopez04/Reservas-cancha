@@ -119,4 +119,21 @@ describe('Reglas de las canchas', () => {
       }),
     ).toBe(260000);
   });
+
+  describe('devolución al cancelar', () => {
+    const reglas = new ReglasCanchas();
+    const inicio = new Date('2027-03-12T23:00:00Z');
+    const horasAntes = (h: number) =>
+      new Date(inicio.getTime() - h * 3_600_000);
+
+    it('devuelve todo con 5 horas o más de anticipación', () => {
+      expect(reglas.devuelveAlCancelar(inicio, horasAntes(24))).toBe(true);
+      expect(reglas.devuelveAlCancelar(inicio, horasAntes(5))).toBe(true);
+    });
+
+    it('no devuelve nada con menos de 5 horas', () => {
+      expect(reglas.devuelveAlCancelar(inicio, horasAntes(4.99))).toBe(false);
+      expect(reglas.devuelveAlCancelar(inicio, horasAntes(0))).toBe(false);
+    });
+  });
 });

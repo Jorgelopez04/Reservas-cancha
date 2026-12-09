@@ -3,10 +3,12 @@ import { ReglasCanchas } from '../../negocios/canchas/reglas-canchas.js';
 import type { DisponibilidadService } from '../disponibilidad/disponibilidad.service.js';
 import type { CatalogoReservas } from '../disponibilidad/puertos.js';
 import { ReglaIncumplida, TurnoOcupado } from '../dominio/errores.js';
+import { RegistroDeNegocios } from '../dominio/registro-de-negocios.js';
 import type {
   AlmacenReservas,
   NuevaReserva,
   OperacionesReserva,
+  ReservaACancelar,
 } from './puertos.js';
 import { ReservasService } from './reservas.service.js';
 
@@ -34,6 +36,10 @@ function crearEscenario(
     deuda: boolean;
     activo: boolean;
     choca: boolean;
+    /** La reserva que se cancela (null: no existe). */
+    aCancelar: Partial<ReservaACancelar> | null;
+    /** Lo que la reserva tiene pagado. */
+    pagado: number;
   }> = {},
 ) {
   const estado = {
@@ -42,6 +48,8 @@ function crearEscenario(
     deuda: false,
     activo: true,
     choca: false,
+    aCancelar: {} as Partial<ReservaACancelar> | null,
+    pagado: 0,
     ...cambios,
   };
   const pasos: string[] = [];
@@ -64,6 +72,26 @@ function crearEscenario(
       if (estado.choca) throw new TurnoOcupado();
       insertada = reserva;
       return 'reserva-1';
+    },
+    bloquearReserva: async () => {
+      pasos.push('bloquearReserva');
+      return (
+        estado.aCancelar && {
+          id: 'reserva-1',
+          clienteId: cliente.id,
+          estado: 'confirmada',
+          ...intervalo,
+          pagoVenceEn: null,
+          negocio: 'canchas',
+          ...estado.aCancelar,
+        }
+      );
+    },
+    cancelar: async () => void pasos.push('cancelar'),
+    anularCobrosPendientes: async () => void pasos.push('anularCobros'),
+    encolarReembolsos: async (_id, motivo) => {
+      pasos.push(`encolarReembolsos:${motivo}`);
+      return estado.pagado;
     },
   };
   const almacen = {
@@ -109,9 +137,13 @@ function crearEscenario(
     }),
   } as unknown as CatalogoReservas;
 
-  const servicio = new ReservasService(disponibilidad, almacen, catalogo, {
-    ahora: () => ahora,
-  });
+  const servicio = new ReservasService(
+    disponibilidad,
+    almacen,
+    catalogo,
+    { ahora: () => ahora },
+    new RegistroDeNegocios([new ReglasCanchas()]),
+  );
   return { servicio, pasos, insertada: () => insertada };
 }
 
@@ -180,5 +212,114 @@ describe('Caso de uso: crear reserva', () => {
     await expect(servicio.crear(cliente, pedido)).rejects.toBeInstanceOf(
       NotFoundException,
     );
+  });
+});
+
+describe('Caso de uso: cancelar reserva', () => {
+  const admin = { id: 'admin-1', nombre: 'Admin', rol: 'admin' as const };
+
+  it('la dueña con 5 horas o más recibe la devolución total', async () => {
+    const { servicio, pasos } = crearEscenario({ pagado: 100000 });
+
+    const respuesta = await servicio.cancelar(cliente, 'reserva-1', null);
+
+    expect(pasos).toEqual([
+      'bloquearReserva',
+      'cancelar',
+      'anularCobros',
+      'encolarReembolsos:cancelada_por_cliente',
+    ]);
+    expect(respuesta.devolucion).toEqual({ tipo: 'total', monto: 100000 });
+  });
+
+  it('la dueña con menos de 5 horas cancela sin devolución', async () => {
+    const { servicio, pasos } = crearEscenario({
+      pagado: 100000,
+      aCancelar: {
+        inicio: new Date(ahora.getTime() + 4 * 3_600_000),
+        fin: new Date(ahora.getTime() + 5 * 3_600_000),
+      },
+    });
+
+    const respuesta = await servicio.cancelar(cliente, 'reserva-1', null);
+
+    expect(pasos).toEqual(['bloquearReserva', 'cancelar', 'anularCobros']);
+    expect(respuesta.devolucion).toEqual({ tipo: 'ninguna', monto: 0 });
+  });
+
+  it('justo a las 5 horas todavía se devuelve todo', async () => {
+    const { servicio } = crearEscenario({
+      pagado: 100000,
+      aCancelar: {
+        inicio: new Date(ahora.getTime() + 5 * 3_600_000),
+        fin: new Date(ahora.getTime() + 6 * 3_600_000),
+      },
+    });
+
+    const respuesta = await servicio.cancelar(cliente, 'reserva-1', null);
+    expect(respuesta.devolucion.tipo).toBe('total');
+  });
+
+  it('una pendiente sin pagar se cancela sin nada que devolver', async () => {
+    const { servicio } = crearEscenario({
+      aCancelar: {
+        estado: 'pendiente_pago',
+        pagoVenceEn: new Date('2027-03-12T21:00:00Z'),
+      },
+    });
+
+    const respuesta = await servicio.cancelar(cliente, 'reserva-1', null);
+    expect(respuesta.devolucion).toEqual({ tipo: 'sin_pago', monto: 0 });
+  });
+
+  it('el admin cancela cualquiera, con motivo y siempre con devolución total', async () => {
+    const { servicio, pasos } = crearEscenario({
+      pagado: 100000,
+      aCancelar: {
+        clienteId: 'otra-persona',
+        inicio: new Date(ahora.getTime() + 3_600_000),
+        fin: new Date(ahora.getTime() + 2 * 3_600_000),
+      },
+    });
+
+    await expect(
+      servicio.cancelar(admin, 'reserva-1', null),
+    ).rejects.toMatchObject({ regla: 'motivo_requerido' });
+
+    const respuesta = await servicio.cancelar(
+      admin,
+      'reserva-1',
+      'Mantenimiento de la cancha',
+    );
+    expect(pasos).toContain('encolarReembolsos:cancelada_por_admin');
+    expect(respuesta.devolucion).toEqual({ tipo: 'total', monto: 100000 });
+  });
+
+  it('nadie más ve ni cancela la reserva ajena', async () => {
+    const { servicio } = crearEscenario({
+      aCancelar: { clienteId: 'otra-persona' },
+    });
+
+    await expect(
+      servicio.cancelar(cliente, 'reserva-1', null),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('no cancela una reserva que ya empezó, cancelada o expirada', async () => {
+    const casos: [Partial<ReservaACancelar>, string][] = [
+      [{ inicio: ahora }, 'ya_empezo'],
+      [{ estado: 'cancelada' }, 'no_cancelable'],
+      [{ estado: 'expirada' }, 'no_cancelable'],
+      [{ estado: 'pendiente_pago', pagoVenceEn: ahora }, 'no_cancelable'],
+    ];
+    for (const [aCancelar, regla] of casos) {
+      const { servicio, pasos } = crearEscenario({ aCancelar });
+      const error = await servicio
+        .cancelar(cliente, 'reserva-1', null)
+        .catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ReglaIncumplida);
+      expect((error as ReglaIncumplida).regla).toBe(regla);
+      expect(pasos).toEqual(['bloquearReserva']);
+    }
   });
 });
