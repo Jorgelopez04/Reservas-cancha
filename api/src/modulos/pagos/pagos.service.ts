@@ -1,0 +1,308 @@
+import { randomUUID } from 'node:crypto';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { type ResiliencePolicy, ResilienceService } from '@nestjs/resilience';
+import type { MotivoReembolso } from '../../database/esquema.js';
+import { ReglaIncumplida } from '../../nucleo/dominio/errores.js';
+import { RELOJ, type Reloj } from '../../nucleo/disponibilidad/puertos.js';
+import type { UsuarioAutenticado } from '../auth/usuario-autenticado.js';
+import { decidirConfirmacion, estadoDePago } from './decision-de-pago.js';
+import {
+  type EstadoTransaccion,
+  EventoInvalido,
+  PASARELA_DE_PAGOS,
+  type PasarelaDePagos,
+  type TransaccionPasarela,
+} from './pasarela.js';
+import { PasarelaSimulada } from './pasarela-simulada.js';
+import { type Pago, PagosRepositorio } from './pagos.repositorio.js';
+
+/** Resultado de procesar una transacción de la pasarela. */
+export type ResultadoTransaccion =
+  | 'referencia_desconocida'
+  | 'en_curso'
+  | 'sin_cambios'
+  | 'monto_invalido'
+  | 'rechazado'
+  | 'confirmada'
+  | 'por_reembolsar';
+
+@Injectable()
+export class PagosService {
+  private readonly logger = new Logger(PagosService.name);
+  private readonly politica: ResiliencePolicy;
+
+  constructor(
+    resiliencia: ResilienceService,
+    @Inject(PASARELA_DE_PAGOS) private readonly pasarela: PasarelaDePagos,
+    @Inject(RELOJ) private readonly reloj: Reloj,
+    private readonly repositorio: PagosRepositorio,
+  ) {
+    this.politica = resiliencia.preset('pasarela');
+  }
+
+  /**
+   * Prepara el cobro de una reserva propia y devuelve la URL del checkout.
+   * Si ya hay un cobro pendiente, lo reutiliza: abrir el pago dos veces no
+   * crea dos cobros.
+   */
+  async iniciar(cliente: UsuarioAutenticado, reservaId: string) {
+    const ahora = this.reloj.ahora();
+
+    const { pago, venceEn } = await this.repositorio.enTransaccion(
+      async (tx) => {
+        const reserva = await this.repositorio.leerReserva(reservaId, {
+          ejecutor: tx,
+          bloquear: true,
+        });
+        if (!reserva || reserva.clienteId !== cliente.id) {
+          throw new NotFoundException('Reserva no encontrada');
+        }
+        if (reserva.estado === 'confirmada') {
+          throw new ReglaIncumplida('ya_pagada', 'Esta reserva ya está pagada');
+        }
+        const vigente =
+          reserva.estado === 'pendiente_pago' &&
+          reserva.pagoVenceEn !== null &&
+          reserva.pagoVenceEn > ahora;
+        if (!vigente) {
+          throw new ReglaIncumplida(
+            'plazo_vencido',
+            'El plazo para pagar esta reserva ya venció',
+          );
+        }
+
+        const existente = await this.repositorio.cobroPendiente(tx, reserva.id);
+        // La fila de la reserva está bloqueada: nadie más crea su cobro a la vez.
+        const pago =
+          existente ??
+          (await this.repositorio.crearCobro(tx, {
+            reservaId: reserva.id,
+            monto: reserva.precioTotal,
+            referencia: `R-${randomUUID()}`,
+            proveedor: this.pasarela.nombre,
+          }));
+        return { pago, venceEn: reserva.pagoVenceEn as Date };
+      },
+    );
+
+    return {
+      pagoId: pago.id,
+      referencia: pago.referencia,
+      monto: pago.monto,
+      moneda: 'COP',
+      venceEn,
+      pasarela: this.pasarela.nombre,
+      urlCheckout: this.pasarela.urlDeCheckout({
+        referencia: pago.referencia,
+        montoCentavos: pago.monto * 100,
+        venceEn,
+      }),
+    };
+  }
+
+  /** Evento de la pasarela (webhook). La firma ya se verificó al leerlo. */
+  async recibirEvento(cuerpo: unknown) {
+    let transaccion: TransaccionPasarela | null;
+    try {
+      transaccion = this.pasarela.leerEvento(cuerpo);
+    } catch (error) {
+      if (error instanceof EventoInvalido) {
+        this.logger.warn(`Evento de pagos rechazado: ${error.message}`);
+        throw new UnauthorizedException('Evento no válido');
+      }
+      throw error;
+    }
+    const resultado = transaccion
+      ? await this.procesar(transaccion)
+      : 'sin_cambios';
+    return { recibido: true, resultado };
+  }
+
+  /**
+   * Respaldo del webhook: al volver del checkout, la app pide verificar y la
+   * API consulta la transacción directamente a la pasarela.
+   */
+  async verificar(cliente: UsuarioAutenticado, pagoId: string) {
+    const pago = await this.pagoPropio(cliente, pagoId);
+
+    if (pago.estado !== 'aprobado') {
+      let transaccion: TransaccionPasarela | null;
+      try {
+        transaccion = await this.politica.execute(
+          ({ signal }) =>
+            this.pasarela.buscarPorReferencia(pago.referencia, signal),
+          { source: 'PagosService.verificar' },
+        );
+      } catch (error) {
+        this.logger.error(
+          `No se pudo consultar el pago ${pago.referencia} en la pasarela`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        throw new ServiceUnavailableException(
+          'No se pudo consultar la pasarela de pagos. Intenta más tarde.',
+        );
+      }
+      if (transaccion) await this.procesar(transaccion);
+    }
+
+    return this.presentar(cliente, pagoId);
+  }
+
+  /**
+   * Solo con la pasarela simulada: hace de checkout y aprueba o rechaza el
+   * pago, para probar el flujo completo sin Wompi.
+   */
+  async simular(
+    cliente: UsuarioAutenticado,
+    pagoId: string,
+    resultado: 'aprobado' | 'rechazado',
+  ) {
+    if (!(this.pasarela instanceof PasarelaSimulada)) {
+      throw new NotFoundException();
+    }
+    const pago = await this.pagoPropio(cliente, pagoId);
+    const estado: EstadoTransaccion =
+      resultado === 'aprobado' ? 'APPROVED' : 'DECLINED';
+    await this.procesar(
+      this.pasarela.registrar(pago.referencia, pago.monto * 100, estado),
+    );
+    return this.presentar(cliente, pagoId);
+  }
+
+  /**
+   * Aplica una transacción al pago y a su reserva. Es idempotente: el mismo
+   * evento dos veces (Wompi reintenta) o el webhook y la verificación a la
+   * vez dejan el mismo resultado.
+   */
+  async procesar(
+    transaccion: TransaccionPasarela,
+  ): Promise<ResultadoTransaccion> {
+    const encontrado = await this.repositorio.buscarPorReferencia(
+      transaccion.referencia,
+    );
+    if (!encontrado?.reservaId || encontrado.tipo !== 'cobro') {
+      this.logger.warn(
+        `Transacción ${transaccion.id} con referencia desconocida: ${transaccion.referencia}`,
+      );
+      return 'referencia_desconocida';
+    }
+    const nuevoEstado = estadoDePago(transaccion.estado);
+    if (nuevoEstado === null) return 'en_curso';
+    const reservaId = encontrado.reservaId;
+
+    return this.repositorio.enTransaccion(async (tx) => {
+      // Mismo orden de bloqueo que al crear una reserva: cancha, reserva y
+      // después el pago. Así no se interbloquean.
+      const sinBloqueo = await this.repositorio.leerReserva(reservaId, {
+        ejecutor: tx,
+      });
+      if (!sinBloqueo) return 'referencia_desconocida';
+      const recursoActivo = await this.repositorio.bloquearRecurso(
+        tx,
+        sinBloqueo.recursoId,
+      );
+      const reserva = await this.repositorio.leerReserva(reservaId, {
+        ejecutor: tx,
+        bloquear: true,
+      });
+      const pago = await this.repositorio.bloquearPago(tx, encontrado.id);
+      if (!reserva || !pago) return 'referencia_desconocida';
+
+      // Un pago aprobado ya no cambia. Uno rechazado sí puede aprobarse:
+      // en el checkout el cliente puede reintentar con otra tarjeta.
+      if (
+        pago.estado === 'aprobado' ||
+        (pago.estado !== 'pendiente' && nuevoEstado !== 'aprobado')
+      ) {
+        return 'sin_cambios';
+      }
+
+      if (
+        transaccion.montoCentavos !== pago.monto * 100 ||
+        transaccion.moneda !== 'COP'
+      ) {
+        this.logger.error(
+          `La transacción ${transaccion.id} no coincide con el pago ${pago.referencia}: ` +
+            `${transaccion.montoCentavos} ${transaccion.moneda}, se esperaba ${pago.monto * 100} COP`,
+        );
+        return 'monto_invalido';
+      }
+
+      if (nuevoEstado !== 'aprobado') {
+        await this.repositorio.actualizarPago(tx, pago.id, {
+          estado: nuevoEstado,
+          idTransaccionProveedor: transaccion.id,
+        });
+        return 'rechazado';
+      }
+
+      const decision = decidirConfirmacion(
+        { estado: reserva.estado, inicio: reserva.inicio, recursoActivo },
+        this.reloj.ahora(),
+      );
+      let motivo: MotivoReembolso | undefined;
+      if (decision.accion === 'reembolsar') {
+        motivo = decision.motivo;
+      } else if (!(await this.repositorio.confirmarReserva(tx, reserva.id))) {
+        motivo = 'turno_ocupado';
+      }
+
+      await this.repositorio.actualizarPago(tx, pago.id, {
+        estado: 'aprobado',
+        idTransaccionProveedor: transaccion.id,
+        motivoReembolso: motivo,
+      });
+      if (motivo) {
+        this.logger.warn(
+          `Pago ${pago.referencia} aprobado sin confirmar la reserva (${motivo}): queda por reembolsar`,
+        );
+        return 'por_reembolsar';
+      }
+      return 'confirmada';
+    });
+  }
+
+  private async pagoPropio(
+    cliente: UsuarioAutenticado,
+    pagoId: string,
+  ): Promise<Pago> {
+    const pago = await this.repositorio.buscarPago(pagoId);
+    const reserva = pago?.reservaId
+      ? await this.repositorio.leerReserva(pago.reservaId)
+      : null;
+    if (!pago || reserva?.clienteId !== cliente.id) {
+      throw new NotFoundException('Pago no encontrado');
+    }
+    return pago;
+  }
+
+  private async presentar(cliente: UsuarioAutenticado, pagoId: string) {
+    const pago = await this.pagoPropio(cliente, pagoId);
+    const reserva = await this.repositorio.leerReserva(pago.reservaId!);
+    return {
+      id: pago.id,
+      referencia: pago.referencia,
+      monto: pago.monto,
+      estado: pago.estado,
+      requiereReembolso: pago.requiereReembolso,
+      motivoReembolso: pago.motivoReembolso,
+      reserva: {
+        id: reserva!.id,
+        // Vencimiento perezoso, igual que en las reservas.
+        estado:
+          reserva!.estado === 'pendiente_pago' &&
+          reserva!.pagoVenceEn !== null &&
+          reserva!.pagoVenceEn <= this.reloj.ahora()
+            ? 'expirada'
+            : reserva!.estado,
+      },
+    };
+  }
+}

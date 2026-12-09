@@ -18,7 +18,7 @@ import { crearEmisorDeTokens } from '../soporte/tokens-de-prueba.js';
  * Supabase (proyecto `reservas-test`). Cada corrida crea sus propios
  * usuarios y canchas, y los borra al terminar.
  */
-describe('Concurrencia de reservas (Supabase)', () => {
+describe('Concurrencia de reservas y pagos (Supabase)', () => {
   let app: INestApplication<App>;
   let db: BaseDeDatos;
   let firmar: Awaited<ReturnType<typeof crearEmisorDeTokens>>['firmar'];
@@ -50,6 +50,9 @@ describe('Concurrencia de reservas (Supabase)', () => {
   afterAll(async () => {
     if (db) {
       if (canchas.length > 0) {
+        await db.execute(sql`
+          delete from pagos where reserva_id in
+            (select id from reservas where recurso_id in ${canchas})`);
         await db.execute(
           sql`delete from reservas where recurso_id in ${canchas}`,
         );
@@ -60,6 +63,13 @@ describe('Concurrencia de reservas (Supabase)', () => {
           sql`delete from reservas where cliente_id in ${usuarios}`,
         );
         await db.execute(sql`delete from auth.users where id in ${usuarios}`);
+        // Las claves de idempotencia llevan el id del usuario como prefijo.
+        await db.execute(sql`
+          delete from idempotency_keys
+          where key like any (array[${sql.join(
+            usuarios.map((id) => sql`${`%${id}%`}`),
+            sql`, `,
+          )}])`);
       }
     }
     await app?.close();
@@ -219,5 +229,165 @@ describe('Concurrencia de reservas (Supabase)', () => {
     const { activo, vigentes } = estado.rows[0];
     // O se desactivó sin reservas, o quedó activa (con las que entraron primero).
     expect(activo === false && vigentes > 0).toBe(false);
+  });
+
+  // -------------------------------------------------------------
+  // Pagos (paso 7), con la pasarela simulada
+  // -------------------------------------------------------------
+  const http = () => request(app.getHttpServer());
+
+  async function reservaPendiente(
+    nombre: string,
+    cliente: number,
+    hora: string,
+  ) {
+    const cancha = await crearCancha(nombre);
+    const { id, token } = await crearCliente(cliente);
+    const { body, status } = await reservar(token, {
+      recursoId: cancha,
+      fecha,
+      hora,
+      horas: 1,
+    });
+    expect(status).toBe(201);
+    return { cancha, clienteId: id, token, reservaId: body.id as string };
+  }
+
+  const iniciarPago = (token: string, reservaId: string, clave: string) =>
+    http()
+      .post('/api/pagos')
+      .set('Authorization', `Bearer ${token}`)
+      .set('Idempotency-Key', clave)
+      .send({ reservaId });
+
+  const contarPagos = async (reservaId: string) =>
+    (
+      await db.execute<{ total: number }>(sql`
+        select count(*)::int as total from pagos where reserva_id = ${reservaId}`)
+    ).rows[0].total;
+
+  it('10 doble clics con la misma clave de idempotencia: un solo cobro', async () => {
+    const { token, reservaId } = await reservaPendiente(
+      'Doble clic',
+      500,
+      '08:00',
+    );
+    const clave = crypto.randomUUID();
+
+    const respuestas = await Promise.all(
+      Array.from({ length: 10 }, () => iniciarPago(token, reservaId, clave)),
+    );
+
+    // La primera corre; las demás esperan con 409 (en curso) o reciben la
+    // misma respuesta repetida.
+    const detalle = JSON.stringify(respuestas.map((r) => [r.status, r.body]));
+    for (const r of respuestas) expect([201, 409], detalle).toContain(r.status);
+    const exitosas = respuestas.filter((r) => r.status === 201);
+    expect(exitosas.length, detalle).toBeGreaterThanOrEqual(1);
+    expect(new Set(exitosas.map((r) => r.body.pagoId)).size).toBe(1);
+    expect(await contarPagos(reservaId)).toBe(1);
+  });
+
+  it('10 aperturas del pago con claves distintas reutilizan el mismo cobro', async () => {
+    const { token, reservaId } = await reservaPendiente(
+      'Reintentos',
+      501,
+      '09:00',
+    );
+
+    const respuestas = await Promise.all(
+      Array.from({ length: 10 }, () =>
+        iniciarPago(token, reservaId, crypto.randomUUID()),
+      ),
+    );
+
+    const detalle = JSON.stringify(respuestas.map((r) => [r.status, r.body]));
+    expect(
+      respuestas.every((r) => r.status === 201),
+      detalle,
+    ).toBe(true);
+    expect(new Set(respuestas.map((r) => r.body.pagoId)).size).toBe(1);
+    expect(await contarPagos(reservaId)).toBe(1);
+  });
+
+  it('el mismo pago aprobado 10 veces a la vez confirma la reserva una sola vez', async () => {
+    const { token, reservaId } = await reservaPendiente(
+      'Webhooks',
+      502,
+      '10:00',
+    );
+    const { body: pago } = await iniciarPago(
+      token,
+      reservaId,
+      crypto.randomUUID(),
+    );
+
+    // Como si el webhook (con sus reintentos) y la verificación llegaran juntos.
+    const respuestas = await Promise.all(
+      Array.from({ length: 10 }, () =>
+        http()
+          .post(`/api/pagos/${pago.pagoId}/simular`)
+          .set('Authorization', `Bearer ${token}`)
+          .send({ resultado: 'aprobado' }),
+      ),
+    );
+
+    const detalle = JSON.stringify(respuestas.map((r) => [r.status, r.body]));
+    for (const r of respuestas) {
+      expect(r.status, detalle).toBe(200);
+      expect(r.body).toMatchObject({
+        estado: 'aprobado',
+        requiereReembolso: false,
+        reserva: { estado: 'confirmada' },
+      });
+    }
+    expect(await contarPagos(reservaId)).toBe(1);
+  });
+
+  it('un pago tardío y una reserva nueva del mismo turno: nunca ganan los dos', async () => {
+    for (const [i, hora] of ['11:00', '12:00', '13:00'].entries()) {
+      const ana = await reservaPendiente(`Tardío ${i}`, 510 + i, hora);
+      const { body: pago } = await iniciarPago(
+        ana.token,
+        ana.reservaId,
+        crypto.randomUUID(),
+      );
+      // Vence el plazo de Ana sin que la tarea programada la haya marcado.
+      await db.execute(sql`
+        update reservas set pago_vence_en = now() - interval '1 minute'
+        where id = ${ana.reservaId}`);
+      const beto = await crearCliente(520 + i);
+
+      const [deBeto, aprobacion] = await Promise.all([
+        reservar(beto.token, { recursoId: ana.cancha, fecha, hora, horas: 1 }),
+        http()
+          .post(`/api/pagos/${pago.pagoId}/simular`)
+          .set('Authorization', `Bearer ${ana.token}`)
+          .send({ resultado: 'aprobado' }),
+      ]);
+
+      const detalle = JSON.stringify([
+        [deBeto.status, deBeto.body],
+        [aprobacion.status, aprobacion.body],
+      ]);
+      expect(aprobacion.status, detalle).toBe(200);
+      if (deBeto.status === 201) {
+        // Beto tomó el turno: el pago de Ana queda por reembolsar.
+        expect(aprobacion.body, detalle).toMatchObject({
+          requiereReembolso: true,
+          motivoReembolso: 'turno_ocupado',
+        });
+      } else {
+        // El pago llegó primero: Ana conserva su turno y Beto recibe 409.
+        expect(deBeto.status, detalle).toBe(409);
+        expect(aprobacion.body.reserva.estado, detalle).toBe('confirmada');
+      }
+
+      const ocupan = await db.execute<{ total: number }>(sql`
+        select count(*)::int as total from reservas
+        where recurso_id = ${ana.cancha}
+          and estado in ('pendiente_pago', 'confirmada')`);
+      expect(ocupan.rows[0].total, detalle).toBe(1);
+    }
   });
 });

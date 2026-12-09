@@ -1,13 +1,16 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
+import { IdempotencyModule } from '@nestjs/idempotency';
 import { ResilienceModule } from '@nestjs/resilience';
 import { ScheduleModule } from '@nestjs/schedule';
 import { esquemaEntorno } from './config/entorno.js';
+import { AlmacenIdempotencia } from './database/almacen-idempotencia.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
 import { AutenticacionGuard } from './modulos/auth/autenticacion.guard.js';
 import { AuthModule } from './modulos/auth/auth.module.js';
+import type { PeticionConUsuario } from './modulos/auth/usuario-autenticado.js';
 import { DeudasModule } from './modulos/deudas/deudas.module.js';
 import { FestivosModule } from './modulos/festivos/festivos.module.js';
 import { NotificacionesModule } from './modulos/notificaciones/notificaciones.module.js';
@@ -49,7 +52,21 @@ import { ObserveModule } from './observe.js';
           timeout: '5s',
           retry: { attempts: 3, backoff: { delay: '500ms', maxDelay: '4s' } },
         },
+        // Consultas a la pasarela de pagos: el cliente está esperando.
+        pasarela: {
+          timeout: '5s',
+          retry: { attempts: 2, backoff: { delay: '300ms', maxDelay: '1s' } },
+        },
       },
+    }),
+    // Claves de idempotencia (pagos). Se guardan en PostgreSQL con
+    // AlmacenIdempotencia. `scope` separa las claves de cada usuario: la
+    // misma clave de dos personas nunca devuelve la respuesta de la otra.
+    IdempotencyModule.forRoot({
+      scope: (peticion: PeticionConUsuario) => peticion.usuario?.id,
+      ttl: '24h',
+      lockTtl: '30s',
+      retryAfter: '2s',
     }),
 
     // Núcleo genérico
@@ -71,6 +88,8 @@ import { ObserveModule } from './observe.js';
     FestivosModule,
   ],
   providers: [
+    // Se registra solo en IdempotencyStorage al crearse.
+    AlmacenIdempotencia,
     // Guards globales, en este orden: primero quién eres, luego qué puedes
     // hacer. `useExisting` permite reemplazarlos en las pruebas.
     { provide: APP_GUARD, useExisting: AutenticacionGuard },
