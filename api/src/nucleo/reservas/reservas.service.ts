@@ -10,9 +10,11 @@ import { DisponibilidadService } from '../disponibilidad/disponibilidad.service.
 import {
   CATALOGO_RESERVAS,
   type CatalogoReservas,
+  REGISTRO_DE_NEGOCIOS,
   RELOJ,
   type Reloj,
 } from '../disponibilidad/puertos.js';
+import type { RegistroDeNegocios } from '../dominio/registro-de-negocios.js';
 import { ReglaIncumplida, TurnoOcupado } from '../dominio/errores.js';
 import { fechaLocal, horaLocal } from '../dominio/tiempo.js';
 import {
@@ -46,6 +48,7 @@ export class ReservasService {
     @Inject(ALMACEN_RESERVAS) private readonly almacen: AlmacenReservas,
     @Inject(CATALOGO_RESERVAS) private readonly catalogo: CatalogoReservas,
     @Inject(RELOJ) private readonly reloj: Reloj,
+    @Inject(REGISTRO_DE_NEGOCIOS) private readonly negocios: RegistroDeNegocios,
   ) {}
 
   async crear(cliente: UsuarioAutenticado, pedido: CrearReserva) {
@@ -106,6 +109,98 @@ export class ReservasService {
         throw new ConflictException(error.message);
       throw error;
     }
+  }
+
+  /**
+   * Cancela una reserva pendiente o confirmada que aún no empieza.
+   *
+   * - La dueña: devolución total si faltan las horas que fija el negocio
+   *   (5 en las canchas); si no, se cancela sin devolución y el turno queda
+   *   libre para otro cliente.
+   * - El admin (`reservas:cancelar_todas`): cualquier reserva, siempre con
+   *   devolución total y con un motivo.
+   *
+   * Todo pasa en una transacción con la reserva bloqueada: la cancelación,
+   * la anulación de cobros pendientes y el reembolso en cola se guardan
+   * juntos o no se guarda nada.
+   */
+  async cancelar(
+    usuario: UsuarioAutenticado,
+    id: string,
+    motivo: string | null,
+  ) {
+    const ahora = this.reloj.ahora();
+
+    const devolucion = await this.almacen.enTransaccion(async (operaciones) => {
+      const reserva = await operaciones.bloquearReserva(id);
+      const esDuena =
+        reserva?.clienteId === usuario.id &&
+        tienePermiso(usuario.rol, 'reservas:cancelar_propias');
+      const esAdmin = tienePermiso(usuario.rol, 'reservas:cancelar_todas');
+      if (!reserva || (!esDuena && !esAdmin)) {
+        throw new NotFoundException(NO_ENCONTRADA);
+      }
+      const porAdmin = !esDuena;
+      if (porAdmin && !motivo) {
+        throw new ReglaIncumplida(
+          'motivo_requerido',
+          'Indica el motivo de la cancelación: el cliente lo verá',
+        );
+      }
+      if (reserva.inicio <= ahora) {
+        throw new ReglaIncumplida(
+          'ya_empezo',
+          'La reserva ya empezó y no se puede cancelar',
+        );
+      }
+      const vencida =
+        reserva.estado === 'pendiente_pago' &&
+        (reserva.pagoVenceEn === null || reserva.pagoVenceEn <= ahora);
+      if (
+        !(
+          reserva.estado === 'confirmada' || reserva.estado === 'pendiente_pago'
+        ) ||
+        vencida
+      ) {
+        throw new ReglaIncumplida(
+          'no_cancelable',
+          `Una reserva ${vencida ? 'expirada' : reserva.estado} no se puede cancelar`,
+        );
+      }
+
+      const devuelve =
+        porAdmin ||
+        this.negocios
+          .para(reserva.negocio)
+          .devuelveAlCancelar(reserva.inicio, ahora);
+
+      await operaciones.cancelar(id, {
+        porId: usuario.id,
+        motivo,
+        ahora,
+      });
+      await operaciones.anularCobrosPendientes(id);
+      const monto = devuelve
+        ? await operaciones.encolarReembolsos(
+            id,
+            porAdmin ? 'cancelada_por_admin' : 'cancelada_por_cliente',
+            ahora,
+          )
+        : 0;
+
+      if (reserva.estado === 'pendiente_pago' && monto === 0) {
+        return { tipo: 'sin_pago' as const, monto: 0 };
+      }
+      return devuelve
+        ? { tipo: 'total' as const, monto }
+        : { tipo: 'ninguna' as const, monto: 0 };
+    });
+
+    const reserva = await this.almacen.buscar(id);
+    return {
+      ...this.presentar(reserva!, await this.zona(), ahora),
+      devolucion,
+    };
   }
 
   async mias(cliente: UsuarioAutenticado) {

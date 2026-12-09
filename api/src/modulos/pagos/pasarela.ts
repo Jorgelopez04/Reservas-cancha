@@ -22,6 +22,39 @@ export interface TransaccionPasarela {
   moneda: string;
 }
 
+/** Estados de un reembolso en Wompi. Solo APPROVED devuelve el dinero. */
+export const ESTADOS_REEMBOLSO = [
+  'PENDING',
+  'PROCESSING',
+  'APPROVED',
+  'DECLINED',
+  'CANCELLED',
+  'ERROR',
+] as const;
+export type EstadoReembolso = (typeof ESTADOS_REEMBOLSO)[number];
+
+export interface ReembolsoPasarela {
+  id: string;
+  idTransaccion: string;
+  estado: EstadoReembolso;
+  montoCentavos: number;
+  /** Nuestras referencias, si la pasarela las devuelve (Wompi, en eventos). */
+  referencias?: string[];
+}
+
+export interface SolicitudReembolso {
+  /** La transacción aprobada que se devuelve. */
+  idTransaccion: string;
+  montoCentavos: number;
+  /** Nuestra referencia del reembolso, para rastrearlo en la pasarela. */
+  referencia: string;
+}
+
+/** Lo que trae un evento de la pasarela, ya verificado. */
+export type EventoPasarela =
+  | { tipo: 'transaccion'; transaccion: TransaccionPasarela }
+  | { tipo: 'reembolso'; reembolso: ReembolsoPasarela };
+
 export interface SolicitudCheckout {
   referencia: string;
   montoCentavos: number;
@@ -45,11 +78,25 @@ export interface PasarelaDePagos {
   ): Promise<TransaccionPasarela | null>;
 
   /**
-   * Verifica la firma de un evento y devuelve la transacción que trae.
-   * Lanza `EventoInvalido` si la firma no cuadra. Devuelve null si es un
-   * evento válido que no es de transacciones.
+   * Verifica la firma de un evento y devuelve lo que trae. Lanza
+   * `EventoInvalido` si la firma no cuadra. Devuelve null si es un evento
+   * válido que no es de transacciones ni de reembolsos.
    */
-  leerEvento(cuerpo: unknown): TransaccionPasarela | null;
+  leerEvento(cuerpo: unknown): EventoPasarela | null;
+
+  /**
+   * Pide devolver una transacción aprobada. El reembolso es asíncrono:
+   * suele quedar en PENDING y su resultado llega por evento o consultándolo.
+   */
+  reembolsar(
+    solicitud: SolicitudReembolso,
+    signal?: AbortSignal,
+  ): Promise<ReembolsoPasarela>;
+
+  consultarReembolso(
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<ReembolsoPasarela>;
 }
 
 export const PASARELA_DE_PAGOS = Symbol('PASARELA_DE_PAGOS');

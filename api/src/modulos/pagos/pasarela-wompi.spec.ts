@@ -97,11 +97,14 @@ describe('PasarelaWompi', () => {
 
   it('acepta un evento bien firmado', () => {
     expect(wompi.leerEvento(eventoDeLaDocumentacion())).toEqual({
-      id: '1234-1610641025-49201',
-      referencia: 'MZQ3X2DE2SMX',
-      estado: 'APPROVED',
-      montoCentavos: 4490000,
-      moneda: 'COP',
+      tipo: 'transaccion',
+      transaccion: {
+        id: '1234-1610641025-49201',
+        referencia: 'MZQ3X2DE2SMX',
+        estado: 'APPROVED',
+        montoCentavos: 4490000,
+        moneda: 'COP',
+      },
     });
   });
 
@@ -165,6 +168,115 @@ describe('PasarelaWompi', () => {
     );
     await expect(wompi.buscarPorReferencia('R-1')).rejects.toMatchObject({
       status: 503,
+    });
+  });
+
+  it('crea un reembolso con nuestra referencia y la llave privada', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json(
+        {
+          data: {
+            id: 1523,
+            transaction_id: 't1',
+            status: 'PENDING',
+            amount_in_cents: 50000,
+          },
+        },
+        { status: 201 },
+      ),
+    );
+
+    await expect(
+      wompi.reembolsar({
+        idTransaccion: 't1',
+        montoCentavos: 50000,
+        referencia: 'D-1',
+      }),
+    ).resolves.toEqual({
+      // Wompi devuelve el id como número al crear: se guarda como texto.
+      id: '1523',
+      idTransaccion: 't1',
+      estado: 'PENDING',
+      montoCentavos: 50000,
+    });
+    const [url, init] = fetch.mock.calls[0];
+    expect((url as URL).href).toBe('https://production.wompi.co/v1/refunds');
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(init?.body as string)).toEqual({
+      transaction_id: 't1',
+      amount_in_cents: 50000,
+      references: ['D-1'],
+    });
+    expect(init?.headers).toMatchObject({
+      authorization: `Bearer ${config.llavePrivada}`,
+    });
+  });
+
+  it('consulta un reembolso por su id', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({
+        data: {
+          id: 'COa7Bk9m1',
+          transaction_id: 't1',
+          status: 'APPROVED',
+          amount_in_cents: 50000,
+        },
+      }),
+    );
+
+    await expect(wompi.consultarReembolso('COa7Bk9m1')).resolves.toMatchObject({
+      id: 'COa7Bk9m1',
+      estado: 'APPROVED',
+    });
+    expect((fetch.mock.calls[0][0] as URL).href).toBe(
+      'https://production.wompi.co/v1/refunds/COa7Bk9m1',
+    );
+  });
+
+  it('informa el 422 de Wompi cuando ya hay un reembolso en proceso', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(null, { status: 422 }),
+    );
+    await expect(
+      wompi.reembolsar({
+        idTransaccion: 't1',
+        montoCentavos: 1,
+        referencia: 'D',
+      }),
+    ).rejects.toMatchObject({ status: 422 });
+  });
+
+  it('lee un evento firmado de reembolso con nuestras referencias', () => {
+    const refund = {
+      id: 'COa7Bk9m1',
+      transaction_id: 't1',
+      status: 'DECLINED',
+      amount_in_cents: 50000,
+      references: ['D-1'],
+    };
+    const timestamp = 1_804_000_000;
+    const evento = {
+      event: 'refund.updated',
+      data: { refund },
+      environment: 'prod',
+      signature: {
+        properties: ['refund.id', 'refund.status'],
+        checksum: createHash('sha256')
+          .update(`COa7Bk9m1DECLINED${timestamp}${config.secretoEventos}`)
+          .digest('hex'),
+      },
+      timestamp,
+    };
+
+    expect(wompi.leerEvento(evento)).toEqual({
+      tipo: 'reembolso',
+      reembolso: {
+        id: 'COa7Bk9m1',
+        idTransaccion: 't1',
+        estado: 'DECLINED',
+        montoCentavos: 50000,
+        referencias: ['D-1'],
+      },
     });
   });
 });

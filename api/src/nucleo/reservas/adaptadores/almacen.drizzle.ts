@@ -24,12 +24,18 @@ import {
   reservas,
   tiposRecurso,
 } from '../../../database/esquema.js';
+import {
+  anularCobrosPendientes,
+  encolarReembolsosDeReserva,
+} from '../../../database/reembolsos.js';
 import { TurnoOcupado } from '../../dominio/errores.js';
 import type { Intervalo } from '../../dominio/reglas-de-negocio.js';
 import type {
   AlmacenReservas,
+  MotivoDevolucion,
   NuevaReserva,
   OperacionesReserva,
+  ReservaACancelar,
   ReservaGuardada,
 } from '../puertos.js';
 
@@ -43,6 +49,8 @@ const columnas = {
   precioAlquileres: reservas.precioAlquileres,
   precioTotal: sql<number>`${reservas.precioTotal}`.mapWith(Number),
   pagoVenceEn: reservas.pagoVenceEn,
+  canceladaEn: reservas.canceladaEn,
+  motivoCancelacion: reservas.motivoCancelacion,
   creadoEn: reservas.creadoEn,
   // Drizzle solo anida un nivel; el recurso y su tipo se arman al leer.
   recurso: {
@@ -173,6 +181,49 @@ class OperacionesDrizzle implements OperacionesReserva {
         throw new TurnoOcupado();
       throw error;
     }
+  }
+
+  async bloquearReserva(id: string): Promise<ReservaACancelar | null> {
+    const [reserva] = await this.tx
+      .select({
+        id: reservas.id,
+        clienteId: reservas.clienteId,
+        estado: reservas.estado,
+        inicio: reservas.inicio,
+        fin: reservas.fin,
+        pagoVenceEn: reservas.pagoVenceEn,
+        negocio: tiposRecurso.negocio,
+      })
+      .from(reservas)
+      .innerJoin(recursos, eq(recursos.id, reservas.recursoId))
+      .innerJoin(tiposRecurso, eq(tiposRecurso.id, recursos.tipoRecursoId))
+      .where(eq(reservas.id, id))
+      // Solo la fila de la reserva: la cancha y su tipo no se bloquean.
+      .for('update', { of: reservas });
+    return reserva ?? null;
+  }
+
+  async cancelar(
+    id: string,
+    datos: { porId: string; motivo: string | null; ahora: Date },
+  ) {
+    await this.tx
+      .update(reservas)
+      .set({
+        estado: 'cancelada',
+        canceladaEn: datos.ahora,
+        canceladaPor: datos.porId,
+        motivoCancelacion: datos.motivo,
+      })
+      .where(eq(reservas.id, id));
+  }
+
+  anularCobrosPendientes(reservaId: string) {
+    return anularCobrosPendientes(this.tx, reservaId);
+  }
+
+  encolarReembolsos(reservaId: string, motivo: MotivoDevolucion, ahora: Date) {
+    return encolarReembolsosDeReserva(this.tx, reservaId, motivo, ahora);
   }
 }
 

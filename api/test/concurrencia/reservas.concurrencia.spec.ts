@@ -9,6 +9,9 @@ import { configurarApp } from '../../src/configurar-app.js';
 import type { BaseDeDatos } from '../../src/database/base-de-datos.js';
 import { VERIFICADOR_TOKENS } from '../../src/modulos/auth/verificador-tokens.js';
 import { FUENTE_FESTIVOS } from '../../src/modulos/festivos/fuente-festivos.js';
+import { PASARELA_DE_PAGOS } from '../../src/modulos/pagos/pasarela.js';
+import type { PasarelaSimulada } from '../../src/modulos/pagos/pasarela-simulada.js';
+import { ReembolsosService } from '../../src/modulos/pagos/reembolsos.service.js';
 import { fechaLocal, sumarDias } from '../../src/nucleo/dominio/tiempo.js';
 import { FuenteFestivosFalsa } from '../soporte/app-de-prueba.js';
 import { crearEmisorDeTokens } from '../soporte/tokens-de-prueba.js';
@@ -18,7 +21,7 @@ import { crearEmisorDeTokens } from '../soporte/tokens-de-prueba.js';
  * Supabase (proyecto `reservas-test`). Cada corrida crea sus propios
  * usuarios y canchas, y los borra al terminar.
  */
-describe('Concurrencia de reservas y pagos (Supabase)', () => {
+describe('Concurrencia de reservas, pagos y cancelaciones (Supabase)', () => {
   let app: INestApplication<App>;
   let db: BaseDeDatos;
   let firmar: Awaited<ReturnType<typeof crearEmisorDeTokens>>['firmar'];
@@ -50,6 +53,10 @@ describe('Concurrencia de reservas y pagos (Supabase)', () => {
   afterAll(async () => {
     if (db) {
       if (canchas.length > 0) {
+        // Primero los reembolsos: apuntan a sus cobros.
+        await db.execute(sql`
+          delete from pagos where tipo = 'reembolso' and reserva_id in
+            (select id from reservas where recurso_id in ${canchas})`);
         await db.execute(sql`
           delete from pagos where reserva_id in
             (select id from reservas where recurso_id in ${canchas})`);
@@ -389,5 +396,127 @@ describe('Concurrencia de reservas y pagos (Supabase)', () => {
           and estado in ('pendiente_pago', 'confirmada')`);
       expect(ocupan.rows[0].total, detalle).toBe(1);
     }
+  });
+
+  // -------------------------------------------------------------
+  // Cancelaciones y reembolsos (paso 8)
+  // -------------------------------------------------------------
+  const simularPago = (token: string, pagoId: string) =>
+    http()
+      .post(`/api/pagos/${pagoId}/simular`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ resultado: 'aprobado' });
+
+  const cancelar = (token: string, reservaId: string) =>
+    http()
+      .post(`/api/reservas/${reservaId}/cancelar`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({});
+
+  async function reservaPagada(nombre: string, cliente: number, hora: string) {
+    const datos = await reservaPendiente(nombre, cliente, hora);
+    const { body: pago } = await iniciarPago(
+      datos.token,
+      datos.reservaId,
+      crypto.randomUUID(),
+    );
+    expect((await simularPago(datos.token, pago.pagoId)).status).toBe(200);
+    return { ...datos, pagoId: pago.pagoId as string };
+  }
+
+  const reembolsosDe = async (reservaId: string) =>
+    (
+      await db.execute<{ referencia: string; estado: string }>(sql`
+        select referencia, estado from pagos
+        where reserva_id = ${reservaId} and tipo = 'reembolso'`)
+    ).rows;
+
+  it('5 cancelaciones simultáneas de la misma reserva: un solo reembolso', async () => {
+    const { token, reservaId } = await reservaPagada('Cancela', 600, '14:00');
+
+    const respuestas = await Promise.all(
+      Array.from({ length: 5 }, () => cancelar(token, reservaId)),
+    );
+
+    const detalle = JSON.stringify(respuestas.map((r) => [r.status, r.body]));
+    const estados = respuestas.map((r) => r.status);
+    expect(
+      estados.filter((e) => e === 200),
+      detalle,
+    ).toHaveLength(1);
+    expect(
+      estados.filter((e) => e === 422),
+      detalle,
+    ).toHaveLength(4);
+    expect(await reembolsosDe(reservaId)).toHaveLength(1);
+  });
+
+  it('cancelar mientras llega la aprobación del pago: la reserva queda cancelada y se reembolsa una vez', async () => {
+    for (const [i, hora] of ['15:00', '16:00', '17:00'].entries()) {
+      const { token, reservaId } = await reservaPendiente(
+        `Cancela y paga ${i}`,
+        610 + i,
+        hora,
+      );
+      const { body: pago } = await iniciarPago(
+        token,
+        reservaId,
+        crypto.randomUUID(),
+      );
+
+      const [cancelacion, aprobacion] = await Promise.all([
+        cancelar(token, reservaId),
+        simularPago(token, pago.pagoId),
+      ]);
+
+      const detalle = JSON.stringify([
+        [cancelacion.status, cancelacion.body],
+        [aprobacion.status, aprobacion.body],
+      ]);
+      expect(cancelacion.status, detalle).toBe(200);
+      expect(aprobacion.status, detalle).toBe(200);
+      expect(aprobacion.body.estado, detalle).toBe('aprobado');
+      const estado = await db.execute<{ estado: string }>(sql`
+        select estado from reservas where id = ${reservaId}`);
+      expect(estado.rows[0].estado, detalle).toBe('cancelada');
+      // Pagó antes o después de cancelar: en ambos casos se le devuelve una vez.
+      expect(await reembolsosDe(reservaId), detalle).toHaveLength(1);
+    }
+  });
+
+  it('tres pasadas de la tarea a la vez envían cada reembolso una sola vez', async () => {
+    const reservas = await Promise.all(
+      ['06:00', '07:00', '18:00', '19:00', '20:00', '21:00'].map((hora, i) =>
+        reservaPagada(`Tarea ${i}`, 620 + i, hora),
+      ),
+    );
+    for (const r of reservas) {
+      expect((await cancelar(r.token, r.reservaId)).status).toBe(200);
+    }
+    const referencias = (
+      await Promise.all(reservas.map((r) => reembolsosDe(r.reservaId)))
+    )
+      .flat()
+      .map((r) => r.referencia);
+    expect(referencias).toHaveLength(6);
+
+    const servicio = app.get(ReembolsosService);
+    await Promise.all([
+      servicio.ejecutarPendientes(),
+      servicio.ejecutarPendientes(),
+      servicio.ejecutarPendientes(),
+    ]);
+
+    const pasarela = app.get<PasarelaSimulada>(PASARELA_DE_PAGOS);
+    for (const referencia of referencias) {
+      expect(
+        pasarela.reembolsosRecibidos.filter((r) => r.referencia === referencia),
+        referencia,
+      ).toHaveLength(1);
+    }
+    const estados = (
+      await Promise.all(reservas.map((r) => reembolsosDe(r.reservaId)))
+    ).flat();
+    expect(estados.every((r) => r.estado === 'aprobado')).toBe(true);
   });
 });

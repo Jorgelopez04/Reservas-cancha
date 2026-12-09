@@ -57,4 +57,10 @@ export interface ReglasDeNegocio {
 
   /** Hasta cuándo se puede pagar una reserva creada `ahora`. */
   vencimientoDelPago(intervalo: Intervalo, ahora: Date): Date;
+
+  /**
+   * Si el cliente que cancela `ahora` recibe la devolución total. Si no, la
+   * reserva se cancela igual (el turno se libera) pero sin devolución.
+   */
+  devuelveAlCancelar(inicio: Date, ahora: Date): boolean;
 }

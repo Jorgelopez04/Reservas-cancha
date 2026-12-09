@@ -33,6 +33,8 @@ export class ReglasCanchas implements ReglasDeNegocio {
   static readonly LIBERACION_ANTES_DEL_TURNO_MS = 2 * 60 * 60 * 1000;
   /** Si faltan menos de 2 horas, hay que pagar ya: se aparta 10 minutos. */
   static readonly APARTADO_INMEDIATO_MS = 10 * 60 * 1000;
+  /** Cancelar con al menos esta anticipación devuelve todo. */
+  static readonly CANCELACION_CON_DEVOLUCION_MS = 5 * 60 * 60 * 1000;
 
   readonly pendientesPorCliente = 2;
 
@@ -127,6 +129,14 @@ export class ReglasCanchas implements ReglasDeNegocio {
         ahora.getTime() + ReglasCanchas.APARTADO_INMEDIATO_MS,
         intervalo.inicio.getTime(),
       ),
+    );
+  }
+
+  /** Con 5 horas o más de anticipación se devuelve todo; con menos, nada. */
+  devuelveAlCancelar(inicio: Date, ahora: Date): boolean {
+    return (
+      inicio.getTime() - ahora.getTime() >=
+      ReglasCanchas.CANCELACION_CON_DEVOLUCION_MS
     );
   }
 }

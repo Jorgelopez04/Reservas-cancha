@@ -8,6 +8,7 @@
 import { sql } from 'drizzle-orm';
 import type { IdempotencyStoredPayload } from '@nestjs/idempotency';
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   date,
@@ -72,6 +73,8 @@ export const MOTIVOS_REEMBOLSO = [
   'turno_ocupado',
   'ya_pagada',
   'reserva_no_pagable',
+  'cancelada_por_cliente',
+  'cancelada_por_admin',
 ] as const;
 export type MotivoReembolso = (typeof MOTIVOS_REEMBOLSO)[number];
 
@@ -157,6 +160,8 @@ export const reservas = pgTable('reservas', {
   ),
   pagoVenceEn: marcaDeTiempo('pago_vence_en'),
   canceladaEn: marcaDeTiempo('cancelada_en'),
+  canceladaPor: uuid('cancelada_por').references(() => perfiles.id),
+  motivoCancelacion: text('motivo_cancelacion'),
   asistenciaMarcadaPor: uuid('asistencia_marcada_por').references(
     () => perfiles.id,
   ),
@@ -248,6 +253,12 @@ export const pagos = pgTable('pagos', {
   idTransaccionProveedor: text('id_transaccion_proveedor').unique(),
   requiereReembolso: boolean('requiere_reembolso').notNull().default(false),
   motivoReembolso: text('motivo_reembolso', { enum: MOTIVOS_REEMBOLSO }),
+  pagoOriginalId: uuid('pago_original_id').references(
+    (): AnyPgColumn => pagos.id,
+  ),
+  intentos: integer('intentos').notNull().default(0),
+  proximoIntentoEn: marcaDeTiempo('proximo_intento_en'),
+  ultimoError: text('ultimo_error'),
   creadoEn: marcaDeTiempo('creado_en').notNull().defaultNow(),
   actualizadoEn: marcaDeTiempo('actualizado_en').notNull().defaultNow(),
 });

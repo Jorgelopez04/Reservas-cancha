@@ -9,12 +9,14 @@ import {
 } from '@nestjs/common';
 import { type ResiliencePolicy, ResilienceService } from '@nestjs/resilience';
 import type { MotivoReembolso } from '../../database/esquema.js';
+import { encolarReembolsoDeCobro } from '../../database/reembolsos.js';
 import { ReglaIncumplida } from '../../nucleo/dominio/errores.js';
 import { RELOJ, type Reloj } from '../../nucleo/disponibilidad/puertos.js';
 import type { UsuarioAutenticado } from '../auth/usuario-autenticado.js';
 import { decidirConfirmacion, estadoDePago } from './decision-de-pago.js';
 import {
   type EstadoTransaccion,
+  type EventoPasarela,
   EventoInvalido,
   PASARELA_DE_PAGOS,
   type PasarelaDePagos,
@@ -22,6 +24,7 @@ import {
 } from './pasarela.js';
 import { PasarelaSimulada } from './pasarela-simulada.js';
 import { type Pago, PagosRepositorio } from './pagos.repositorio.js';
+import { ReembolsosService } from './reembolsos.service.js';
 
 /** Resultado de procesar una transacción de la pasarela. */
 export type ResultadoTransaccion =
@@ -43,6 +46,7 @@ export class PagosService {
     @Inject(PASARELA_DE_PAGOS) private readonly pasarela: PasarelaDePagos,
     @Inject(RELOJ) private readonly reloj: Reloj,
     private readonly repositorio: PagosRepositorio,
+    private readonly reembolsos: ReembolsosService,
   ) {
     this.politica = resiliencia.preset('pasarela');
   }
@@ -109,9 +113,9 @@ export class PagosService {
 
   /** Evento de la pasarela (webhook). La firma ya se verificó al leerlo. */
   async recibirEvento(cuerpo: unknown) {
-    let transaccion: TransaccionPasarela | null;
+    let evento: EventoPasarela | null;
     try {
-      transaccion = this.pasarela.leerEvento(cuerpo);
+      evento = this.pasarela.leerEvento(cuerpo);
     } catch (error) {
       if (error instanceof EventoInvalido) {
         this.logger.warn(`Evento de pagos rechazado: ${error.message}`);
@@ -119,10 +123,19 @@ export class PagosService {
       }
       throw error;
     }
-    const resultado = transaccion
-      ? await this.procesar(transaccion)
-      : 'sin_cambios';
-    return { recibido: true, resultado };
+    if (evento?.tipo === 'transaccion') {
+      return {
+        recibido: true,
+        resultado: await this.procesar(evento.transaccion),
+      };
+    }
+    if (evento?.tipo === 'reembolso') {
+      return {
+        recibido: true,
+        resultado: await this.reembolsos.aplicarEvento(evento.reembolso),
+      };
+    }
+    return { recibido: true, resultado: 'sin_cambios' };
   }
 
   /**
@@ -260,6 +273,9 @@ export class PagosService {
         motivoReembolso: motivo,
       });
       if (motivo) {
+        // En la misma transacción: el reembolso queda en cola si y solo si
+        // el pago queda aprobado sin reserva.
+        await encolarReembolsoDeCobro(tx, pago.id, motivo, this.reloj.ahora());
         this.logger.warn(
           `Pago ${pago.referencia} aprobado sin confirmar la reserva (${motivo}): queda por reembolsar`,
         );

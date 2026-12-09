@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { PasarelaWompi } from '../src/modulos/pagos/pasarela-wompi.js';
+import { ReembolsosService } from '../src/modulos/pagos/reembolsos.service.js';
 import { ExpiracionReservas } from '../src/nucleo/reservas/expiracion-reservas.js';
 import { type AppDePrueba, crearAppDePrueba } from './soporte/app-de-prueba.js';
 
@@ -477,5 +478,79 @@ describe('Pagos con Wompi (e2e, sin red)', () => {
       .set(como(token))
       .send({ resultado: 'aprobado' })
       .expect(404);
+  });
+
+  it('el reembolso se crea en Wompi y se confirma con su evento, aunque cambie el formato del id', async () => {
+    const { token, reserva, pago } = await pagoIniciado('Reembolso', '15:00');
+    const centavos = pago.monto * 100;
+    await http()
+      .post('/api/pagos/webhook')
+      .send(
+        evento({
+          id: 'wompi-tx-r',
+          reference: pago.referencia,
+          status: 'APPROVED',
+          amount_in_cents: centavos,
+        }),
+      )
+      .expect(200);
+    await http()
+      .post(`/api/reservas/${reserva.id}/cancelar`)
+      .set(como(token))
+      .send({})
+      .expect(200);
+
+    // Wompi acepta el reembolso y lo deja en proceso.
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json(
+        {
+          data: {
+            id: 1523,
+            transaction_id: 'wompi-tx-r',
+            status: 'PENDING',
+            amount_in_cents: centavos,
+          },
+        },
+        { status: 201 },
+      ),
+    );
+    await prueba.app.get(ReembolsosService).ejecutarPendientes();
+    const enviado = JSON.parse(fetch.mock.calls[0][1]?.body as string);
+    expect(enviado).toMatchObject({
+      transaction_id: 'wompi-tx-r',
+      amount_in_cents: centavos,
+    });
+
+    // El evento llega con un id de texto distinto; se enlaza por la referencia.
+    const timestamp = 1_804_000_100;
+    const refund = {
+      id: 'COa7Bk9m1',
+      transaction_id: 'wompi-tx-r',
+      status: 'APPROVED',
+      amount_in_cents: centavos,
+      references: enviado.references,
+    };
+    const { body } = await http()
+      .post('/api/pagos/webhook')
+      .send({
+        event: 'refund.updated',
+        data: { refund },
+        environment: 'test',
+        signature: {
+          properties: ['refund.id', 'refund.status', 'refund.amount_in_cents'],
+          checksum: createHash('sha256')
+            .update(`COa7Bk9m1APPROVED${centavos}${timestamp}${secretoEventos}`)
+            .digest('hex'),
+        },
+        timestamp,
+      })
+      .expect(200);
+
+    expect(body.resultado).toBe('reembolso_actualizado');
+    const { rows } = await prueba.pg.query<{ estado: string }>(
+      `select estado from pagos where reserva_id = $1 and tipo = 'reembolso'`,
+      [reserva.id],
+    );
+    expect(rows).toEqual([{ estado: 'aprobado' }]);
   });
 });

@@ -1,10 +1,12 @@
-import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CualquierUsuario } from '../../modulos/permisos/decoradores.js';
 import { UsuarioActual } from '../../modulos/auth/decoradores.js';
 import type { UsuarioAutenticado } from '../../modulos/auth/usuario-autenticado.js';
 import { RequierePermiso } from '../../modulos/permisos/decoradores.js';
 import {
+  type CancelarReserva,
+  cancelarReservaSchema,
   type CrearReserva,
   crearReservaSchema,
   idReservaSchema,
@@ -44,5 +46,21 @@ export class ReservasController {
     @UsuarioActual() usuario: UsuarioAutenticado,
   ) {
     return this.reservas.obtener(usuario, id);
+  }
+
+  /**
+   * Cancela una reserva. La dueña: devolución total con 5 horas o más de
+   * anticipación, si no sin devolución. El admin: cualquiera, siempre con
+   * devolución total y con `motivo`. El reembolso queda en cola.
+   */
+  @Post(':id/cancelar')
+  @HttpCode(200)
+  @CualquierUsuario()
+  cancelar(
+    @Param('id', { schema: idReservaSchema }) id: string,
+    @Body({ schema: cancelarReservaSchema }) pedido: CancelarReserva,
+    @UsuarioActual() usuario: UsuarioAutenticado,
+  ) {
+    return this.reservas.cancelar(usuario, id, pedido.motivo ?? null);
   }
 }

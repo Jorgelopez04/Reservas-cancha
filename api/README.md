@@ -55,7 +55,7 @@ Las pruebas e2e de `test/auth.e2e-spec.ts` firman sus propios tokens con una cla
 $ npm run test:concurrencia
 ```
 
-Corren contra el proyecto `reservas-test` de Supabase, con la conexión de `api/.env.test` (copia `.env.example`). Cubren reservas simultáneas y pagos simultáneos: doble clic con la misma clave, el mismo pago aprobado varias veces a la vez, y un pago tardío que compite con una reserva nueva del mismo turno. Cada corrida crea sus propios usuarios y canchas, y los borra al terminar. Antes de la primera corrida, aplica las migraciones a ese proyecto desde la raíz del repositorio:
+Corren contra el proyecto `reservas-test` de Supabase, con la conexión de `api/.env.test` (copia `.env.example`). Cubren reservas, pagos y cancelaciones simultáneas: doble clic con la misma clave, el mismo pago aprobado varias veces a la vez, un pago tardío que compite con una reserva nueva del mismo turno, cancelar varias veces a la vez, cancelar mientras llega el pago y varias pasadas de la tarea de reembolsos al mismo tiempo. Cada corrida crea sus propios usuarios y canchas, y los borra al terminar. Antes de la primera corrida, aplica las migraciones a ese proyecto desde la raíz del repositorio:
 
 ```bash
 npx supabase db push --remote=<ref-de-reservas-test>
@@ -93,10 +93,13 @@ Todos van con el prefijo `/api` y piden token, salvo `/health` y `/ready`. La do
 | `POST /reservas` | Cliente | Aparta un turno en `pendiente_pago` (409 si ya lo tomó alguien; 422 si incumple una regla) |
 | `GET /reservas/mias` | Cliente | Mis reservas |
 | `GET /reservas/:id` | La dueña, o el admin | Una reserva |
+| `POST /reservas/:id/cancelar` | La dueña, o el admin | Cancela la reserva y deja en cola el reembolso que corresponda. El admin debe enviar `motivo` |
 | `POST /pagos` | Cliente | Prepara el cobro de su reserva y devuelve la URL del checkout. Exige la cabecera `Idempotency-Key` |
 | `POST /pagos/:id/verificar` | Cliente | Consulta el pago en la pasarela (respaldo del webhook) |
 | `POST /pagos/:id/simular` | Cliente | Solo con la pasarela simulada: aprueba o rechaza el pago |
-| `POST /pagos/webhook` | Wompi | Eventos firmados de Wompi (401 si la firma no coincide) |
+| `POST /pagos/webhook` | Wompi | Eventos firmados de Wompi: pagos y reembolsos (401 si la firma no coincide) |
+| `GET /pagos/reembolsos?estado=rechazado` | Admin | Reembolsos con su motivo, intentos y último error |
+| `POST /pagos/reembolsos/:id/reintentar` | Admin | Vuelve a poner en cola un reembolso rechazado |
 | `GET /festivos?anio=2027` | Todos | Festivos del año |
 | `POST /festivos` | Admin | Agrega un festivo local |
 | `DELETE /festivos/:fecha` | Admin | Borra un festivo local (los oficiales no se borran) |
@@ -130,6 +133,20 @@ Pasarelas (`PAGOS_PASARELA`):
 
 - `simulada` (por defecto): no cobra nada. `urlCheckout` es `simulada://checkout/<referencia>`, y el pago se aprueba o rechaza con `POST /pagos/:id/simular`. No acepta webhooks, y la configuración la prohíbe en producción.
 - `wompi`: necesita las cuatro llaves de Wompi en `.env` (ver `.env.example`). Fuera de producción solo acepta llaves de sandbox (`pub_test_`, `prv_test_`, `test_events_`, `test_integrity_`). Para recibir el webhook en desarrollo, Wompi necesita una URL pública; sin ella, `verificar` confirma el pago igual.
+
+## Cancelación y reembolsos
+
+- **La dueña** cancela una reserva pendiente o confirmada que aún no empieza. Con 5 horas o más de anticipación se le devuelve todo; con menos, se cancela sin devolución y el turno queda libre para otro cliente.
+- **El admin** (`reservas:cancelar_todas`) cancela cualquier reserva, con un `motivo` que la dueña ve, y siempre con devolución total. Sirve, por ejemplo, para liberar una cancha antes de desactivarla.
+- La respuesta trae `devolucion`: `total` (con el monto), `ninguna` o `sin_pago`.
+- Los cobros pendientes de una reserva cancelada se anulan. Si el cliente termina de pagar después en la pasarela, ese pago se reembolsa.
+
+Los reembolsos usan una cola en la base de datos (patrón *outbox* transaccional):
+
+1. La cancelación guarda el reembolso (una fila de `pagos` con tipo `reembolso`) en la misma transacción. Si la pasarela está caída, la cancelación funciona igual, y un cobro no puede tener dos reembolsos (índice único).
+2. Cada minuto, una tarea toma los reembolsos listos con `skip locked` y un arriendo de 2 minutos: con varias instancias, cada reembolso lo procesa una sola.
+3. Wompi los procesa de forma asíncrona: el reembolso queda en `PENDING` y se termina con el evento `refund.updated` o consultándolo cada minuto. El evento se enlaza por nuestra referencia, porque Wompi cambia el formato del id del reembolso.
+4. Si una llamada falla, se reintenta tras 1, 2, 4… minutos (máximo 1 hora). Tras 8 fallos, o si la pasarela lo rechaza, el reembolso queda `rechazado` para que el admin lo revise y lo reintente.
 
 ## Estructura
 
