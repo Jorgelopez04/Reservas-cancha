@@ -37,6 +37,8 @@ export class ReglasCanchas implements ReglasDeNegocio {
   static readonly CANCELACION_CON_DEVOLUCION_MS = 5 * 60 * 60 * 1000;
 
   readonly pendientesPorCliente = 2;
+  /** 15 minutos de tolerancia para llegar. */
+  readonly toleranciaDeLlegadaMs = 15 * 60 * 1000;
 
   bloquesDelDia(fecha: string, horario: HorarioSede): Bloque[] {
     const bloques: Bloque[] = [];

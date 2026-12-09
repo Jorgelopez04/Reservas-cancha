@@ -15,6 +15,7 @@ export const PERMISOS = [
   'pagos:gestionar_reembolsos',
   'deudas:ver_propias',
   'deudas:ver_todas',
+  'deudas:registrar_pagos',
   'agenda:ver',
   'asistencia:marcar',
   'danos:reportar',
@@ -53,6 +54,7 @@ export const PERMISOS_POR_ROL: Readonly<Record<Rol, readonly Permiso[]>> = {
     'reservas:cancelar_todas',
     'pagos:gestionar_reembolsos',
     'deudas:ver_todas',
+    'deudas:registrar_pagos',
     'usuarios:gestionar_roles',
   ],
 };

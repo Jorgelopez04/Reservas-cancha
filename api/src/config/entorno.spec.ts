@@ -87,4 +87,28 @@ describe('esquemaEntorno', () => {
       ).toThrow('En producción la pasarela debe ser wompi');
     });
   });
+
+  describe('fotos de daños (secret key de Supabase)', () => {
+    it('en desarrollo es opcional, y debe ser una secret key', () => {
+      expect(() => esquemaEntorno.parse(entornoValido)).not.toThrow();
+      expect(() =>
+        esquemaEntorno.parse({
+          ...entornoValido,
+          SUPABASE_SECRET_KEY: 'sb_secret_abc',
+        }),
+      ).not.toThrow();
+      expect(() =>
+        esquemaEntorno.parse({
+          ...entornoValido,
+          SUPABASE_SECRET_KEY: 'sb_publishable_abc',
+        }),
+      ).toThrow('Debe ser una secret key');
+    });
+
+    it('en producción es obligatoria', () => {
+      expect(() =>
+        esquemaEntorno.parse({ ...entornoValido, NODE_ENV: 'production' }),
+      ).toThrow('Obligatoria en producción');
+    });
+  });
 });

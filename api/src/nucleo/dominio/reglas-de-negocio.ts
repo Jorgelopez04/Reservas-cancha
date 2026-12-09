@@ -63,4 +63,10 @@ export interface ReglasDeNegocio {
    * reserva se cancela igual (el turno se libera) pero sin devolución.
    */
   devuelveAlCancelar(inicio: Date, ahora: Date): boolean;
+
+  /**
+   * Cuánto puede tardar el cliente en llegar desde el inicio del turno.
+   * Antes de que pase, no se puede marcar que no llegó.
+   */
+  readonly toleranciaDeLlegadaMs: number;
 }

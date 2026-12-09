@@ -75,6 +75,8 @@ export const MOTIVOS_REEMBOLSO = [
   'reserva_no_pagable',
   'cancelada_por_cliente',
   'cancelada_por_admin',
+  'deuda_ya_pagada',
+  'monto_desactualizado',
 ] as const;
 export type MotivoReembolso = (typeof MOTIVOS_REEMBOLSO)[number];
 
@@ -221,6 +223,7 @@ export const evidenciasDano = pgTable('evidencias_dano', {
     enum: ['image/jpeg', 'image/png', 'image/webp'],
   }).notNull(),
   tamanoBytes: integer('tamano_bytes').notNull(),
+  confirmadaEn: marcaDeTiempo('confirmada_en'),
   creadoEn: marcaDeTiempo('creado_en').notNull().defaultNow(),
 });
 
@@ -259,6 +262,7 @@ export const pagos = pgTable('pagos', {
   intentos: integer('intentos').notNull().default(0),
   proximoIntentoEn: marcaDeTiempo('proximo_intento_en'),
   ultimoError: text('ultimo_error'),
+  registradoPor: uuid('registrado_por').references(() => perfiles.id),
   creadoEn: marcaDeTiempo('creado_en').notNull().defaultNow(),
   actualizadoEn: marcaDeTiempo('actualizado_en').notNull().defaultNow(),
 });

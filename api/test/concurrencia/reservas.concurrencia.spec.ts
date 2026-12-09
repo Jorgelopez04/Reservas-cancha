@@ -1,10 +1,12 @@
 import type { INestApplication } from '@nestjs/common';
 import { getDrizzleToken } from '@nestjs/drizzle';
+import { STORAGE_MODULE_OPTIONS } from '@nestjs/storage';
 import { Test } from '@nestjs/testing';
 import { sql } from 'drizzle-orm';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { AppModule } from '../../src/app.module.js';
+import { DISCO_EVIDENCIAS } from '../../src/config/almacenamiento.js';
 import { configurarApp } from '../../src/configurar-app.js';
 import type { BaseDeDatos } from '../../src/database/base-de-datos.js';
 import { VERIFICADOR_TOKENS } from '../../src/modulos/auth/verificador-tokens.js';
@@ -13,7 +15,10 @@ import { PASARELA_DE_PAGOS } from '../../src/modulos/pagos/pasarela.js';
 import type { PasarelaSimulada } from '../../src/modulos/pagos/pasarela-simulada.js';
 import { ReembolsosService } from '../../src/modulos/pagos/reembolsos.service.js';
 import { fechaLocal, sumarDias } from '../../src/nucleo/dominio/tiempo.js';
-import { FuenteFestivosFalsa } from '../soporte/app-de-prueba.js';
+import {
+  crearAlmacenDePrueba,
+  FuenteFestivosFalsa,
+} from '../soporte/app-de-prueba.js';
 import { crearEmisorDeTokens } from '../soporte/tokens-de-prueba.js';
 
 /**
@@ -21,7 +26,7 @@ import { crearEmisorDeTokens } from '../soporte/tokens-de-prueba.js';
  * Supabase (proyecto `reservas-test`). Cada corrida crea sus propios
  * usuarios y canchas, y los borra al terminar.
  */
-describe('Concurrencia de reservas, pagos y cancelaciones (Supabase)', () => {
+describe('Concurrencia de reservas, pagos, cancelaciones y deudas (Supabase)', () => {
   let app: INestApplication<App>;
   let db: BaseDeDatos;
   let firmar: Awaited<ReturnType<typeof crearEmisorDeTokens>>['firmar'];
@@ -43,6 +48,11 @@ describe('Concurrencia de reservas, pagos y cancelaciones (Supabase)', () => {
       .useValue(emisor.verificador)
       .overrideProvider(FUENTE_FESTIVOS)
       .useValue(festivos)
+      .overrideProvider(STORAGE_MODULE_OPTIONS)
+      .useValue({
+        default: DISCO_EVIDENCIAS,
+        disks: { [DISCO_EVIDENCIAS]: crearAlmacenDePrueba() },
+      })
       .compile();
     app = modulo.createNestApplication();
     configurarApp(app);
@@ -53,6 +63,22 @@ describe('Concurrencia de reservas, pagos y cancelaciones (Supabase)', () => {
   afterAll(async () => {
     if (db) {
       if (canchas.length > 0) {
+        // Daños y deudas (paso 9): pagos, deudas y reportes antes que las
+        // reservas; las fotos se borran en cascada con su reporte.
+        const reportes = sql`(select d.id from reportes_dano d
+          join reservas r on r.id = d.reserva_id where r.recurso_id in ${canchas})`;
+        await db.execute(sql`
+          delete from pagos where tipo = 'reembolso' and deuda_id in
+            (select id from deudas where reporte_dano_id in ${reportes})`);
+        await db.execute(sql`
+          delete from pagos where deuda_id in
+            (select id from deudas where reporte_dano_id in ${reportes})`);
+        await db.execute(
+          sql`delete from deudas where reporte_dano_id in ${reportes}`,
+        );
+        await db.execute(
+          sql`delete from reportes_dano where id in ${reportes}`,
+        );
         // Primero los reembolsos: apuntan a sus cobros.
         await db.execute(sql`
           delete from pagos where tipo = 'reembolso' and reserva_id in
@@ -518,5 +544,135 @@ describe('Concurrencia de reservas, pagos y cancelaciones (Supabase)', () => {
       await Promise.all(reservas.map((r) => reembolsosDe(r.reservaId)))
     ).flat();
     expect(estados.every((r) => r.estado === 'aprobado')).toBe(true);
+  });
+
+  // -------------------------------------------------------------
+  // Daños y deudas (paso 9)
+  // -------------------------------------------------------------
+  async function conRol(i: number, rol: 'coordinador' | 'admin') {
+    const usuario = await crearCliente(i);
+    await db.execute(
+      sql`update perfiles set rol = ${rol} where id = ${usuario.id}`,
+    );
+    return usuario;
+  }
+
+  /**
+   * Un turno que terminó hace una hora, en el que el cliente llegó, y un
+   * reporte de daño sobre él. Se inserta directo: la API no reserva en el
+   * pasado.
+   */
+  async function reporteDeDano(nombre: string, cliente: number) {
+    const cancha = await crearCancha(nombre);
+    const duena = await crearCliente(cliente);
+    const coordinador = await conRol(cliente + 1, 'coordinador');
+    const admin = await conRol(cliente + 2, 'admin');
+    const reserva = await db.execute<{ id: string }>(sql`
+      insert into reservas (cliente_id, recurso_id, inicio, fin, estado, precio_recurso, asistencia_marcada_en)
+      values (${duena.id}, ${cancha}, now() - interval '2 hours', now() - interval '1 hour',
+              'asistio', 100000, now() - interval '1 hour')
+      returning id`);
+    const { body, status } = await http()
+      .post('/api/danos')
+      .set('Authorization', `Bearer ${coordinador.token}`)
+      .send({
+        reservaId: reserva.rows[0].id,
+        descripcion: 'Malla del arco rota',
+      });
+    expect(status, JSON.stringify(body)).toBe(201);
+    return { duena, coordinador, admin, reporteId: body.id as string };
+  }
+
+  it('dos admins valoran el mismo daño a la vez: una sola deuda', async () => {
+    const { admin, reporteId } = await reporteDeDano('Valorar', 700);
+
+    const respuestas = await Promise.all(
+      [120_000, 90_000].map((valor) =>
+        http()
+          .post(`/api/danos/${reporteId}/valorar`)
+          .set('Authorization', `Bearer ${admin.token}`)
+          .send({ valor }),
+      ),
+    );
+
+    const detalle = JSON.stringify(respuestas.map((r) => [r.status, r.body]));
+    expect(
+      respuestas.map((r) => r.status).sort((a, b) => a - b),
+      detalle,
+    ).toEqual([200, 422]);
+    const deudas = await db.execute<{ total: number }>(sql`
+      select count(*)::int as total from deudas where reporte_dano_id = ${reporteId}`);
+    expect(deudas.rows[0].total, detalle).toBe(1);
+  });
+
+  it('8 fotos pedidas a la vez para un reporte: solo entran 5', async () => {
+    const { coordinador, reporteId } = await reporteDeDano('Fotos', 710);
+
+    const respuestas = await Promise.all(
+      Array.from({ length: 8 }, () =>
+        http()
+          .post(`/api/danos/${reporteId}/fotos`)
+          .set('Authorization', `Bearer ${coordinador.token}`)
+          .send({ tipoMime: 'image/jpeg', tamanoBytes: 1024 }),
+      ),
+    );
+
+    const detalle = JSON.stringify(respuestas.map((r) => [r.status, r.body]));
+    const estados = respuestas.map((r) => r.status);
+    expect(
+      estados.filter((e) => e === 201),
+      detalle,
+    ).toHaveLength(5);
+    expect(
+      estados.filter((e) => e === 422),
+      detalle,
+    ).toHaveLength(3);
+  });
+
+  it('pago en efectivo mientras se aprueba el cobro en línea: la deuda se salda una vez', async () => {
+    for (let i = 0; i < 3; i++) {
+      const { duena, admin, reporteId } = await reporteDeDano(
+        `Efectivo ${i}`,
+        720 + i * 3,
+      );
+      const { body: valorado } = await http()
+        .post(`/api/danos/${reporteId}/valorar`)
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ valor: 50_000 })
+        .expect(200);
+      const { body: pago } = await http()
+        .post('/api/pagos')
+        .set('Authorization', `Bearer ${duena.token}`)
+        .set('Idempotency-Key', crypto.randomUUID())
+        .send({ deudaId: valorado.deudaId })
+        .expect(201);
+
+      const [efectivo, enLinea] = await Promise.all([
+        http()
+          .post(`/api/deudas/${valorado.deudaId}/pago-efectivo`)
+          .set('Authorization', `Bearer ${admin.token}`),
+        simularPago(duena.token, pago.pagoId),
+      ]);
+
+      const detalle = JSON.stringify([
+        [efectivo.status, efectivo.body],
+        [enLinea.status, enLinea.body],
+      ]);
+      expect(enLinea.status, detalle).toBe(200);
+      const deuda = await db.execute<{ pagada: boolean }>(sql`
+        select pagada_en is not null as pagada from deudas where id = ${valorado.deudaId}`);
+      expect(deuda.rows[0].pagada, detalle).toBe(true);
+      const reembolsos = await db.execute<{ total: number }>(sql`
+        select count(*)::int as total from pagos
+        where deuda_id = ${valorado.deudaId} and tipo = 'reembolso'`);
+      // Si el efectivo llegó primero, el cobro en línea se devuelve; si no,
+      // el efectivo se rechaza por ya pagada. Nunca se cobra dos veces.
+      if (efectivo.status === 200) {
+        expect(reembolsos.rows[0].total, detalle).toBe(1);
+      } else {
+        expect(efectivo.status, detalle).toBe(409);
+        expect(reembolsos.rows[0].total, detalle).toBe(0);
+      }
+    }
   });
 });

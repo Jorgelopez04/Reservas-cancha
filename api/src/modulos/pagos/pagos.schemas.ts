@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
-export const iniciarPagoSchema = z.strictObject({ reservaId: z.uuid() });
+/** Se paga una reserva propia o una deuda propia. */
+export const iniciarPagoSchema = z.union([
+  z.strictObject({ reservaId: z.uuid() }),
+  z.strictObject({ deudaId: z.uuid() }),
+]);
 export type IniciarPago = z.infer<typeof iniciarPagoSchema>;
 
 export const idPagoSchema = z.uuid();
