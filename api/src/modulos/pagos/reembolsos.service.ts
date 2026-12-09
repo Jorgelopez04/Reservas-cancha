@@ -6,7 +6,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { EstadoPago } from '../../database/esquema.js';
+import type { Transaccion } from '../../database/base-de-datos.js';
 import { RELOJ, type Reloj } from '../../nucleo/disponibilidad/puertos.js';
+import { TEMAS } from '../notificaciones/eventos.js';
+import { Notificador } from '../notificaciones/notificador.js';
 import {
   ErrorPasarela,
   type EstadoReembolso,
@@ -89,6 +92,7 @@ export class ReembolsosService {
     @Inject(PASARELA_DE_PAGOS) private readonly pasarela: PasarelaDePagos,
     @Inject(RELOJ) private readonly reloj: Reloj,
     private readonly repositorio: ReembolsosRepositorio,
+    private readonly notificador: Notificador,
   ) {}
 
   /** Una pasada de la tarea. Devuelve cuántos reembolsos procesó. */
@@ -171,19 +175,37 @@ export class ReembolsosService {
     }
 
     const rechazado = estado === 'rechazado';
-    await this.repositorio.actualizar(id, {
-      estado,
-      idReembolsoProveedor: respuesta.id,
-      proximoIntentoEn: null,
-      ultimoError: rechazado
-        ? `La pasarela respondió ${respuesta.estado}`
-        : null,
-    });
+    await this.repositorio.actualizar(
+      id,
+      {
+        estado,
+        idReembolsoProveedor: respuesta.id,
+        proximoIntentoEn: null,
+        ultimoError: rechazado
+          ? `La pasarela respondió ${respuesta.estado}`
+          : null,
+      },
+      this.avisarAlCliente(id),
+    );
+    this.notificador.despertar();
     if (rechazado) {
       this.logger.error(
         `Reembolso ${id} rechazado por la pasarela (${respuesta.estado}): requiere revisión`,
       );
     }
+  }
+
+  /**
+   * Correo al cliente cuando el reembolso termina (hecho o rechazado), en
+   * la transacción que guarda el resultado.
+   */
+  private avisarAlCliente(reembolsoId: string) {
+    return async (tx: Transaccion) => {
+      await this.notificador.avisar(tx, {
+        tema: TEMAS.reembolsoTerminado,
+        reembolsoId,
+      });
+    };
   }
 
   private async registrarFallo(
@@ -198,14 +220,19 @@ export class ReembolsosService {
       !reembolso.idTransaccionCobro ||
       intentos >= MAXIMO_INTENTOS;
 
-    await this.repositorio.actualizar(reembolso.id, {
-      estado: definitivo ? 'rechazado' : 'pendiente',
-      intentos,
-      ultimoError: mensaje,
-      proximoIntentoEn: definitivo
-        ? null
-        : new Date(ahora.getTime() + esperaTrasFallo(intentos)),
-    });
+    await this.repositorio.actualizar(
+      reembolso.id,
+      {
+        estado: definitivo ? 'rechazado' : 'pendiente',
+        intentos,
+        ultimoError: mensaje,
+        proximoIntentoEn: definitivo
+          ? null
+          : new Date(ahora.getTime() + esperaTrasFallo(intentos)),
+      },
+      definitivo ? this.avisarAlCliente(reembolso.id) : undefined,
+    );
+    if (definitivo) this.notificador.despertar();
     if (definitivo) {
       this.logger.error(
         `Reembolso ${reembolso.referencia} sin ejecutar tras ${intentos} intentos: ${mensaje}`,

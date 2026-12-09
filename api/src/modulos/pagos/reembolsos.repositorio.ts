@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
 import { alias } from 'drizzle-orm/pg-core';
 import { and, asc, desc, eq, inArray, lte, sql } from 'drizzle-orm';
-import type { BaseDeDatos } from '../../database/base-de-datos.js';
+import type { BaseDeDatos, Transaccion } from '../../database/base-de-datos.js';
 import { type EstadoPago, pagos } from '../../database/esquema.js';
 
 const cobro = alias(pagos, 'cobro');
@@ -70,6 +70,8 @@ export class ReembolsosRepositorio {
   /**
    * Guarda lo que respondió la pasarela. Solo cambia reembolsos que siguen
    * pendientes: un evento y la tarea pueden llegar a la vez sin pisarse.
+   * `siCambio` corre en la misma transacción, solo si este llamado fue el
+   * que cambió el reembolso (para encolar su correo una sola vez).
    */
   async actualizar(
     id: string,
@@ -80,8 +82,21 @@ export class ReembolsosRepositorio {
       intentos?: number;
       ultimoError?: string | null;
     },
+    siCambio?: (tx: Transaccion) => Promise<void>,
   ): Promise<boolean> {
-    const filas = await this.db
+    return this.db.transaction(async (tx) => {
+      const cambio = await this.cambiar(tx, id, cambios);
+      if (cambio && siCambio) await siCambio(tx);
+      return cambio;
+    });
+  }
+
+  private async cambiar(
+    tx: Transaccion,
+    id: string,
+    cambios: Parameters<ReembolsosRepositorio['actualizar']>[1],
+  ): Promise<boolean> {
+    const filas = await tx
       .update(pagos)
       .set({
         estado: cambios.estado,

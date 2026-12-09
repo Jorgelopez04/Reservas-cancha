@@ -18,6 +18,8 @@ export default defineConfig({
       SUPABASE_URL: 'https://proyecto.supabase.co',
       // Las pruebas controlan cuándo se sincronizan los festivos.
       FESTIVOS_SINCRONIZAR_AL_ARRANCAR: 'false',
+      // Las pruebas ejecutan el relay del outbox cuando lo necesitan.
+      OUTBOX_RELAY: 'off',
     },
   },
 });

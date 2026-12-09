@@ -1,5 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { getDrizzleToken } from '@nestjs/drizzle';
+import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
 import { STORAGE_MODULE_OPTIONS } from '@nestjs/storage';
 import { Test } from '@nestjs/testing';
 import { sql } from 'drizzle-orm';
@@ -11,6 +12,7 @@ import { configurarApp } from '../../src/configurar-app.js';
 import type { BaseDeDatos } from '../../src/database/base-de-datos.js';
 import { VERIFICADOR_TOKENS } from '../../src/modulos/auth/verificador-tokens.js';
 import { FUENTE_FESTIVOS } from '../../src/modulos/festivos/fuente-festivos.js';
+import { Recordatorios } from '../../src/modulos/notificaciones/recordatorios.js';
 import { PASARELA_DE_PAGOS } from '../../src/modulos/pagos/pasarela.js';
 import type { PasarelaSimulada } from '../../src/modulos/pagos/pasarela-simulada.js';
 import { ReembolsosService } from '../../src/modulos/pagos/reembolsos.service.js';
@@ -33,6 +35,8 @@ describe('Concurrencia de reservas, pagos, cancelaciones y deudas (Supabase)', (
   const usuarios: string[] = [];
   const canchas: string[] = [];
   const marca = crypto.randomUUID().slice(0, 8);
+  // Los mensajes del outbox de esta corrida se borran al terminar.
+  const inicioCorrida = Date.now();
   // Un día de la próxima semana, entre semana o no da igual.
   const fecha = sumarDias(fechaLocal(new Date(), 'America/Bogota'), 7);
 
@@ -53,6 +57,9 @@ describe('Concurrencia de reservas, pagos, cancelaciones y deudas (Supabase)', (
         default: DISCO_EVIDENCIAS,
         disks: { [DISCO_EVIDENCIAS]: crearAlmacenDePrueba() },
       })
+      // Nunca se envía un correo real (el relay además está apagado).
+      .overrideProvider(MailTransport)
+      .useValue(new InMemoryMailTransport())
       .compile();
     app = modulo.createNestApplication();
     configurarApp(app);
@@ -62,6 +69,8 @@ describe('Concurrencia de reservas, pagos, cancelaciones y deudas (Supabase)', (
 
   afterAll(async () => {
     if (db) {
+      await db.execute(sql`
+        delete from nest_outbox.messages where created_at >= ${inicioCorrida}`);
       if (canchas.length > 0) {
         // Daños y deudas (paso 9): pagos, deudas y reportes antes que las
         // reservas; las fotos se borran en cascada con su reporte.
@@ -375,6 +384,7 @@ describe('Concurrencia de reservas, pagos, cancelaciones y deudas (Supabase)', (
       });
     }
     expect(await contarPagos(reservaId)).toBe(1);
+    expect(await mensajes(reservaId, 'reserva.confirmada')).toBe(1);
   });
 
   it('un pago tardío y una reserva nueva del mismo turno: nunca ganan los dos', async () => {
@@ -450,6 +460,14 @@ describe('Concurrencia de reservas, pagos, cancelaciones y deudas (Supabase)', (
     return { ...datos, pagoId: pago.pagoId as string };
   }
 
+  /** Mensajes del outbox con esa clave (reserva o deuda) y ese tema. */
+  const mensajes = async (clave: string, tema: string) =>
+    (
+      await db.execute<{ total: number }>(sql`
+        select count(*)::int as total from nest_outbox.messages
+        where key = ${clave} and topic = ${tema}`)
+    ).rows[0].total;
+
   const reembolsosDe = async (reservaId: string) =>
     (
       await db.execute<{ referencia: string; estado: string }>(sql`
@@ -475,6 +493,7 @@ describe('Concurrencia de reservas, pagos, cancelaciones y deudas (Supabase)', (
       detalle,
     ).toHaveLength(4);
     expect(await reembolsosDe(reservaId)).toHaveLength(1);
+    expect(await mensajes(reservaId, 'reserva.cancelada')).toBe(1);
   });
 
   it('cancelar mientras llega la aprobación del pago: la reserva queda cancelada y se reembolsa una vez', async () => {
@@ -603,6 +622,29 @@ describe('Concurrencia de reservas, pagos, cancelaciones y deudas (Supabase)', (
     const deudas = await db.execute<{ total: number }>(sql`
       select count(*)::int as total from deudas where reporte_dano_id = ${reporteId}`);
     expect(deudas.rows[0].total, detalle).toBe(1);
+    const deuda = await db.execute<{ id: string }>(sql`
+      select id from deudas where reporte_dano_id = ${reporteId}`);
+    expect(await mensajes(deuda.rows[0].id, 'deuda.creada')).toBe(1);
+  });
+
+  it('tres pasadas de los recordatorios a la vez encolan cada uno una sola vez', async () => {
+    const { reservaId } = await reservaPendiente('Recordar', 800, '16:00');
+    // Como si se hubiera reservado hace una hora y el pago venciera en 10
+    // minutos.
+    await db.execute(sql`
+      update reservas
+      set creado_en = now() - interval '1 hour',
+          pago_vence_en = now() + interval '10 minutes'
+      where id = ${reservaId}`);
+
+    const recordatorios = app.get(Recordatorios);
+    await Promise.all([1, 2, 3].map(() => recordatorios.encolar()));
+
+    expect(await mensajes(reservaId, 'reserva.recordatorio_pago')).toBe(1);
+    const reserva = await db.execute<{ marcada: boolean }>(sql`
+      select recordatorio_pago_en is not null as marcada
+      from reservas where id = ${reservaId}`);
+    expect(reserva.rows[0].marcada).toBe(true);
   });
 
   it('8 fotos pedidas a la vez para un reporte: solo entran 5', async () => {

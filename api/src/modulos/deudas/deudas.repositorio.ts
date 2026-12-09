@@ -121,8 +121,8 @@ export class DeudasRepositorio {
    * Suma la multa a las deudas vencidas sin pagar. Una sola sentencia,
    * idempotente: una deuda con multa ya no cumple la condición.
    */
-  async aplicarMultas(ahora: Date) {
-    const filas = await this.db
+  async aplicarMultas(tx: Ejecutor, ahora: Date): Promise<string[]> {
+    const filas = await tx
       .update(deudas)
       .set({
         multa: sql`greatest(1, round(${deudas.monto} * ${PORCENTAJE_MULTA} / 100.0))::integer`,
@@ -136,6 +136,6 @@ export class DeudasRepositorio {
         ),
       )
       .returning({ id: deudas.id });
-    return filas.length;
+    return filas.map((f) => f.id);
   }
 }

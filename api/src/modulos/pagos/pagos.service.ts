@@ -14,6 +14,8 @@ import { ReglaIncumplida } from '../../nucleo/dominio/errores.js';
 import { RELOJ, type Reloj } from '../../nucleo/disponibilidad/puertos.js';
 import type { UsuarioAutenticado } from '../auth/usuario-autenticado.js';
 import { decidirPagoDeDeuda, totalDeDeuda } from '../deudas/reglas-deudas.js';
+import { TEMAS } from '../notificaciones/eventos.js';
+import { Notificador } from '../notificaciones/notificador.js';
 import { decidirConfirmacion, estadoDePago } from './decision-de-pago.js';
 import type { IniciarPago } from './pagos.schemas.js';
 import {
@@ -53,6 +55,7 @@ export class PagosService {
     @Inject(RELOJ) private readonly reloj: Reloj,
     private readonly repositorio: PagosRepositorio,
     private readonly reembolsos: ReembolsosService,
+    private readonly notificador: Notificador,
   ) {
     this.politica = resiliencia.preset('pasarela');
   }
@@ -280,7 +283,7 @@ export class PagosService {
     }
     const reservaId = encontrado.reservaId!;
 
-    return this.repositorio.enTransaccion(async (tx) => {
+    const resultado = await this.repositorio.enTransaccion(async (tx) => {
       // Mismo orden de bloqueo que al crear una reserva: cancha, reserva y
       // después el pago. Así no se interbloquean.
       const sinBloqueo = await this.repositorio.leerReserva(reservaId, {
@@ -331,8 +334,16 @@ export class PagosService {
         );
         return 'por_reembolsar';
       }
+      // El correo de confirmación existe si y solo si la reserva quedó
+      // confirmada: se guarda en esta misma transacción.
+      await this.notificador.avisar(tx, {
+        tema: TEMAS.reservaConfirmada,
+        reservaId: reserva.id,
+      });
       return 'confirmada';
     });
+    if (resultado === 'confirmada') this.notificador.despertar();
+    return resultado;
   }
 
   /**

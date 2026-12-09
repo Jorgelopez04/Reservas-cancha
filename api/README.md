@@ -55,7 +55,7 @@ Las pruebas e2e de `test/auth.e2e-spec.ts` firman sus propios tokens con una cla
 $ npm run test:concurrencia
 ```
 
-Corren contra el proyecto `reservas-test` de Supabase, con la conexión de `api/.env.test` (copia `.env.example`). Cubren reservas, pagos, cancelaciones y deudas simultáneas: doble clic con la misma clave, el mismo pago aprobado varias veces a la vez, un pago tardío que compite con una reserva nueva del mismo turno, cancelar varias veces a la vez, cancelar mientras llega el pago, varias pasadas de la tarea de reembolsos al mismo tiempo, dos admins que valoran el mismo daño, 8 fotos pedidas a la vez y un pago en efectivo mientras se aprueba el cobro en línea. Cada corrida crea sus propios usuarios y canchas, y los borra al terminar. Antes de la primera corrida, aplica las migraciones a ese proyecto desde la raíz del repositorio:
+Corren contra el proyecto `reservas-test` de Supabase, con la conexión de `api/.env.test` (copia `.env.example`). Cubren reservas, pagos, cancelaciones y deudas simultáneas: doble clic con la misma clave, el mismo pago aprobado varias veces a la vez, un pago tardío que compite con una reserva nueva del mismo turno, cancelar varias veces a la vez, cancelar mientras llega el pago, varias pasadas de la tarea de reembolsos al mismo tiempo, dos admins que valoran el mismo daño, 8 fotos pedidas a la vez, un pago en efectivo mientras se aprueba el cobro en línea y tres pasadas simultáneas de los recordatorios. También comprueban que cada caso deja un solo correo en el outbox. Cada corrida crea sus propios usuarios y canchas, y los borra al terminar. Antes de la primera corrida, aplica las migraciones a ese proyecto desde la raíz del repositorio:
 
 ```bash
 npx supabase db push --remote=<ref-de-reservas-test>
@@ -181,6 +181,35 @@ El almacenamiento usa `@nestjs/storage` con un disco propio para la API REST de 
 - Si el cliente empezó a pagar antes del vencimiento y la multa llegó mientras pagaba, se salda sin multa. Un cobro empezado después del vencimiento por el monto viejo se reembolsa.
 - El admin puede registrar un pago en efectivo. Los cobros pendientes en la pasarela se anulan, y si uno se aprueba después, se reembolsa.
 
+## Correos
+
+Los correos salen con `@nestjs/mail` (transporte de Resend) a través de un outbox transaccional (`@nestjs/outbox`):
+
+1. La transacción que produce el hecho (pago aprobado, cancelación, deuda nueva…) guarda también un mensaje en `nest_outbox.messages`. Si la transacción se revierte, el correo no existe.
+2. El relay de la API revisa el outbox cada 5 segundos (o al instante, cuando una transacción lo despierta) y entrega cada mensaje a su handler en `src/modulos/notificaciones/correos.handler.ts`.
+3. El handler lee los datos frescos y envía el correo. Si algo cambió (el recordatorio de pago llega cuando ya pagó), no lo envía.
+
+| Correo | Cuándo |
+|---|---|
+| Reserva confirmada | El pago queda aprobado y la reserva confirmada |
+| Reserva cancelada | La cancela la dueña o el admin (con su motivo), con lo que se devuelve |
+| Reembolso hecho o con problema | El reembolso termina aprobado o rechazado |
+| Falta el pago | 15 minutos antes de que venza el plazo de pago |
+| Tu turno empieza en 2 horas | 2 horas antes del inicio, solo si está confirmada |
+| Cobro por un daño | El admin valora el daño |
+| Tu deuda vence en 24 horas | 24 horas antes del vencimiento |
+| Se sumó la multa | La tarea aplica la multa del 20 % |
+
+Los recordatorios los encola una tarea cada minuto. La marca del recordatorio y el mensaje se guardan en la misma transacción, con `skip locked`: aunque corran varias instancias, cada uno sale una vez.
+
+- **Reintentos.** Un fallo pasajero de Resend (caído, límite de envíos) se reintenta con espera creciente durante más de una hora. Un error permanente, como una dirección inválida, va directo a `nest_outbox.dead_letters`.
+- **Duplicados.** El outbox entrega al menos una vez. El inbox de cada handler y la clave de idempotencia de Resend (el id del mensaje) evitan enviar dos veces el mismo correo.
+- **Seguridad del HTML.** Las plantillas escapan todo lo que viene del usuario (nombre, motivo, descripción del daño).
+- **Sin API key.** En desarrollo, los correos se escriben en el log. Con `CORREOS_REDIRIGIR_A`, en desarrollo todos van a esa dirección, y el destinatario real aparece en el correo.
+- **Pruebas.** Usan un buzón en memoria y corren el relay a mano.
+
+Las tablas del outbox (esquema `nest_outbox`) las crea la migración del paso 10, con el SQL que imprime `npx @nestjs/outbox sql`. La API no migra sola: al arrancar verifica que el esquema esté en la versión que necesita el paquete.
+
 ## Estructura
 
 ```
@@ -197,7 +226,7 @@ src/
 │   ├── asistencia/    agenda del día y marca de asistencia
 │   └── tarifas/       tarifas y alquileres
 ├── negocios/canchas/  reglas de las canchas (implementa el contrato Strategy)
-└── modulos/           auth, permisos, usuarios, festivos, pagos, deudas, notificaciones
+└── modulos/           auth, permisos, usuarios, festivos, pagos, deudas, notificaciones (correos)
 ```
 
 ### Arquitectura del núcleo (hexagonal)

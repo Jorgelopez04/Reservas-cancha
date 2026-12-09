@@ -20,6 +20,7 @@ import { fechaLocal, horaLocal } from '../dominio/tiempo.js';
 import {
   ALMACEN_RESERVAS,
   type AlmacenReservas,
+  type Devolucion,
   type ReservaGuardada,
 } from './puertos.js';
 import type { CrearReserva } from './reservas.schemas.js';
@@ -188,12 +189,15 @@ export class ReservasService {
           )
         : 0;
 
-      if (reserva.estado === 'pendiente_pago' && monto === 0) {
-        return { tipo: 'sin_pago' as const, monto: 0 };
-      }
-      return devuelve
-        ? { tipo: 'total' as const, monto }
-        : { tipo: 'ninguna' as const, monto: 0 };
+      const devolucion: Devolucion =
+        reserva.estado === 'pendiente_pago' && monto === 0
+          ? { tipo: 'sin_pago', monto: 0 }
+          : devuelve
+            ? { tipo: 'total', monto }
+            : { tipo: 'ninguna', monto: 0 };
+      // El correo se guarda con la cancelación: o salen los dos o ninguno.
+      await operaciones.avisarCancelacion(id, { devolucion, porAdmin });
+      return devolucion;
     });
 
     const reserva = await this.almacen.buscar(id);

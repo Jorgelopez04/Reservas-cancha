@@ -1,13 +1,19 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { getDrizzleToken } from '@nestjs/drizzle';
 import { IdempotencyModule } from '@nestjs/idempotency';
+import { MailModule } from '@nestjs/mail';
+import { OutboxModule, OutboxStorage } from '@nestjs/outbox';
+import { fromDrizzle, PostgresOutboxStore } from '@nestjs/outbox/postgres';
 import { ResilienceModule } from '@nestjs/resilience';
 import { ScheduleModule } from '@nestjs/schedule';
 import { StorageModule } from '@nestjs/storage';
 import { opcionesDeAlmacenamiento } from './config/almacenamiento.js';
+import { opcionesDeCorreo, opcionesDeOutbox } from './config/correo.js';
 import { type Entorno, esquemaEntorno } from './config/entorno.js';
 import { AlmacenIdempotencia } from './database/almacen-idempotencia.js';
+import type { BaseDeDatos } from './database/base-de-datos.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
 import { AutenticacionGuard } from './modulos/auth/autenticacion.guard.js';
@@ -77,6 +83,19 @@ import { AsistenciaModule } from './nucleo/asistencia/asistencia.module.js';
       lockTtl: '30s',
       retryAfter: '2s',
     }),
+    // Correos: Resend con la API key; sin ella, en desarrollo, el log.
+    MailModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<Entorno, true>) =>
+        opcionesDeCorreo(config),
+    }),
+    // Outbox transaccional: los correos se guardan en la misma transacción
+    // que el hecho (PostgresOutboxStore) y el relay los entrega después.
+    OutboxModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<Entorno, true>) =>
+        opcionesDeOutbox(config),
+    }),
 
     // Núcleo genérico
     RecursosModule,
@@ -100,6 +119,17 @@ import { AsistenciaModule } from './nucleo/asistencia/asistencia.module.js';
   providers: [
     // Se registra solo en IdempotencyStorage al crearse.
     AlmacenIdempotencia,
+    // Tablas en nest_outbox, creadas por la migración del paso 10: la API
+    // no migra sola (`migrate: false`), solo verifica la versión.
+    {
+      provide: PostgresOutboxStore,
+      inject: [getDrizzleToken(), OutboxStorage],
+      useFactory: (db: BaseDeDatos, almacen: OutboxStorage) =>
+        new PostgresOutboxStore(
+          { executor: fromDrizzle(db), migrate: false },
+          almacen,
+        ),
+    },
     // Guards globales, en este orden: primero quién eres, luego qué puedes
     // hacer. `useExisting` permite reemplazarlos en las pruebas.
     { provide: APP_GUARD, useExisting: AutenticacionGuard },
