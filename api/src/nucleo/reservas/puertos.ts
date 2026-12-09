@@ -70,6 +70,11 @@ export interface AlmacenReservas {
   ): Promise<T>;
   buscar(id: string): Promise<ReservaGuardada | null>;
   delCliente(clienteId: string): Promise<ReservaGuardada[]>;
+  /**
+   * Marca como `expirada` las pendientes cuyo plazo de pago ya venció y
+   * devuelve cuántas cambió.
+   */
+  expirarVencidas(ahora: Date): Promise<number>;
 }
 
 export const ALMACEN_RESERVAS = Symbol('ALMACEN_RESERVAS');

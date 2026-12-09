@@ -15,6 +15,11 @@ import {
   FUENTE_FESTIVOS,
   type FuenteFestivos,
 } from '../../src/modulos/festivos/fuente-festivos.js';
+import {
+  PASARELA_DE_PAGOS,
+  type PasarelaDePagos,
+} from '../../src/modulos/pagos/pasarela.js';
+import { PasarelaSimulada } from '../../src/modulos/pagos/pasarela-simulada.js';
 import { RELOJ, type Reloj } from '../../src/nucleo/disponibilidad/puertos.js';
 import { crearBaseDePrueba } from './base-de-prueba.js';
 import { crearEmisorDeTokens } from './tokens-de-prueba.js';
@@ -44,15 +49,17 @@ export class RelojFalso implements Reloj {
 
 /**
  * La app completa (guards, validación, módulos) sobre PGlite, con tokens
- * firmados por una clave de prueba y Nager.Date simulado.
+ * firmados por una clave de prueba, Nager.Date simulado y, por defecto, la
+ * pasarela de pagos simulada.
  */
-export async function crearAppDePrueba(
-  opciones: { controladoresExtra?: Type[] } = {},
-) {
+export async function crearAppDePrueba<
+  P extends PasarelaDePagos = PasarelaSimulada,
+>(opciones: { controladoresExtra?: Type[]; pasarela?: P } = {}) {
   const pg: PGlite = await crearBaseDePrueba();
   const emisor = await crearEmisorDeTokens();
   const festivos = new FuenteFestivosFalsa();
   const reloj = new RelojFalso();
+  const pasarela = (opciones.pasarela ?? new PasarelaSimulada()) as P;
 
   const modulo = await Test.createTestingModule({
     imports: [AppModule],
@@ -66,6 +73,8 @@ export async function crearAppDePrueba(
     .useValue(festivos)
     .overrideProvider(RELOJ)
     .useValue(reloj)
+    .overrideProvider(PASARELA_DE_PAGOS)
+    .useValue(pasarela)
     .compile();
 
   const app: INestApplication<App> = modulo.createNestApplication();
@@ -96,6 +105,7 @@ export async function crearAppDePrueba(
     pg,
     festivos,
     reloj,
+    pasarela,
     firmar: emisor.firmar,
     crearUsuario,
     cerrar,
@@ -103,4 +113,6 @@ export async function crearAppDePrueba(
   };
 }
 
-export type AppDePrueba = Awaited<ReturnType<typeof crearAppDePrueba>>;
+export type AppDePrueba<P extends PasarelaDePagos = PasarelaSimulada> = Awaited<
+  ReturnType<typeof crearAppDePrueba<P>>
+>;

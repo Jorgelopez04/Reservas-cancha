@@ -87,6 +87,7 @@ function crearEscenario(
       alquileres: [],
     }),
     delCliente: async () => [],
+    expirarVencidas: async () => 0,
   } as unknown as AlmacenReservas;
   const disponibilidad = {
     prepararCotizacion: async () => ({

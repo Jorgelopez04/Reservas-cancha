@@ -6,10 +6,14 @@
  * pruebas de `esquema.spec.ts` verifican que coincida con la migración.
  */
 import { sql } from 'drizzle-orm';
+import type { IdempotencyStoredPayload } from '@nestjs/idempotency';
 import {
+  bigint,
   boolean,
   date,
+  index,
   integer,
+  json,
   pgTable,
   primaryKey,
   text,
@@ -62,6 +66,14 @@ export const ESTADOS_PAGO = [
   'rechazado',
   'anulado',
 ] as const;
+export type EstadoPago = (typeof ESTADOS_PAGO)[number];
+
+export const MOTIVOS_REEMBOLSO = [
+  'turno_ocupado',
+  'ya_pagada',
+  'reserva_no_pagable',
+] as const;
+export type MotivoReembolso = (typeof MOTIVOS_REEMBOLSO)[number];
 
 // ---------------------------------------------------------------
 // Tablas
@@ -234,6 +246,28 @@ export const pagos = pgTable('pagos', {
   proveedor: text('proveedor').notNull().default('wompi'),
   referencia: text('referencia').notNull().unique(),
   idTransaccionProveedor: text('id_transaccion_proveedor').unique(),
+  requiereReembolso: boolean('requiere_reembolso').notNull().default(false),
+  motivoReembolso: text('motivo_reembolso', { enum: MOTIVOS_REEMBOLSO }),
   creadoEn: marcaDeTiempo('creado_en').notNull().defaultNow(),
   actualizadoEn: marcaDeTiempo('actualizado_en').notNull().defaultNow(),
 });
+
+/**
+ * Claves de idempotencia de `@nestjs/idempotency`: un bloqueo mientras la
+ * petición corre, o la respuesta guardada para repetirla ante un reintento.
+ */
+export const idempotencyKeys = pgTable(
+  'idempotency_keys',
+  {
+    keyHash: text('key_hash').primaryKey(),
+    key: text('key').notNull(),
+    fingerprint: text('fingerprint').notNull(),
+    // Dueño del bloqueo; null cuando la respuesta ya quedó guardada.
+    owner: text('owner'),
+    // null mientras la petición corre.
+    response: json('response').$type<IdempotencyStoredPayload>(),
+    // Milisegundos desde 1970.
+    expiresAt: bigint('expires_at', { mode: 'number' }).notNull(),
+  },
+  (tabla) => [index('idempotency_keys_expires_at_idx').on(tabla.expiresAt)],
+);

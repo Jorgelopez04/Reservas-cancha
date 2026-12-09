@@ -213,6 +213,28 @@ export class AlmacenReservasDrizzle implements AlmacenReservas {
     return this.conAlquileres(lista);
   }
 
+  async expirarVencidas(ahora: Date) {
+    const vencida = and(
+      eq(reservas.estado, 'pendiente_pago'),
+      lte(reservas.pagoVenceEn, ahora),
+    );
+    // `skip locked`: salta las filas que otra transacción tiene tomadas (un
+    // pago que se está confirmando, una reserva que se está creando). Así
+    // esta tarea nunca espera ni se interbloquea; las saltadas caen en la
+    // siguiente pasada.
+    const candidatas = this.db
+      .select({ id: reservas.id })
+      .from(reservas)
+      .where(vencida)
+      .for('update', { skipLocked: true });
+    const cambiadas = await this.db
+      .update(reservas)
+      .set({ estado: 'expirada' })
+      .where(and(inArray(reservas.id, candidatas), vencida))
+      .returning({ id: reservas.id });
+    return cambiadas.length;
+  }
+
   private consulta() {
     return this.db
       .select(columnas)

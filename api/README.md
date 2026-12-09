@@ -55,7 +55,7 @@ Las pruebas e2e de `test/auth.e2e-spec.ts` firman sus propios tokens con una cla
 $ npm run test:concurrencia
 ```
 
-Corren contra el proyecto `reservas-test` de Supabase, con la conexión de `api/.env.test` (copia `.env.example`). Cada corrida crea sus propios usuarios y canchas, y los borra al terminar. Antes de la primera corrida, aplica las migraciones a ese proyecto desde la raíz del repositorio:
+Corren contra el proyecto `reservas-test` de Supabase, con la conexión de `api/.env.test` (copia `.env.example`). Cubren reservas simultáneas y pagos simultáneos: doble clic con la misma clave, el mismo pago aprobado varias veces a la vez, y un pago tardío que compite con una reserva nueva del mismo turno. Cada corrida crea sus propios usuarios y canchas, y los borra al terminar. Antes de la primera corrida, aplica las migraciones a ese proyecto desde la raíz del repositorio:
 
 ```bash
 npx supabase db push --remote=<ref-de-reservas-test>
@@ -93,6 +93,10 @@ Todos van con el prefijo `/api` y piden token, salvo `/health` y `/ready`. La do
 | `POST /reservas` | Cliente | Aparta un turno en `pendiente_pago` (409 si ya lo tomó alguien; 422 si incumple una regla) |
 | `GET /reservas/mias` | Cliente | Mis reservas |
 | `GET /reservas/:id` | La dueña, o el admin | Una reserva |
+| `POST /pagos` | Cliente | Prepara el cobro de su reserva y devuelve la URL del checkout. Exige la cabecera `Idempotency-Key` |
+| `POST /pagos/:id/verificar` | Cliente | Consulta el pago en la pasarela (respaldo del webhook) |
+| `POST /pagos/:id/simular` | Cliente | Solo con la pasarela simulada: aprueba o rechaza el pago |
+| `POST /pagos/webhook` | Wompi | Eventos firmados de Wompi (401 si la firma no coincide) |
 | `GET /festivos?anio=2027` | Todos | Festivos del año |
 | `POST /festivos` | Admin | Agrega un festivo local |
 | `DELETE /festivos/:fecha` | Admin | Borra un festivo local (los oficiales no se borran) |
@@ -104,12 +108,35 @@ Todos van con el prefijo `/api` y piden token, salvo `/health` y `/ready`. La do
 
 La API no la consulta en cada reserva: guarda los festivos en la tabla `festivos`. Los descarga al arrancar (año actual y siguiente, si faltan) y cada 1 de diciembre, con `@nestjs/schedule`. Cada descarga tiene 5 s de límite y hasta 3 intentos, con `@nestjs/resilience`. Un 4xx no se reintenta.
 
+## Pagos (Wompi)
+
+La API nunca recibe datos de tarjeta. El flujo es:
+
+1. La app llama a `POST /pagos` con `{ "reservaId": "..." }` y una cabecera `Idempotency-Key` nueva por intento (un UUID). La API crea el cobro con una referencia única y devuelve `urlCheckout`, que ya trae la firma de integridad y el vencimiento del plazo.
+2. La app abre esa URL. El cliente paga en el Web Checkout de Wompi.
+3. Wompi avisa a `POST /pagos/webhook`. La API verifica el checksum con el secreto de eventos y confirma la reserva.
+4. Al volver del checkout, la app llama a `POST /pagos/:id/verificar`. Si el webhook no llegó, la API consulta la transacción en Wompi con la llave privada.
+
+Reglas:
+
+- Un doble clic con la misma `Idempotency-Key` repite la primera respuesta (`Idempotent-Replayed: true`) sin procesar dos veces. Las claves se guardan 24 h en la tabla `idempotency_keys`, con `@nestjs/idempotency`.
+- Una reserva tiene un solo cobro pendiente: abrir el pago otra vez reutiliza la misma referencia.
+- El mismo evento dos veces (Wompi reintenta) no cambia nada la segunda vez.
+- Un pago con un monto distinto al de la reserva no la confirma.
+- Pago tardío: si Wompi lo aprueba después del plazo, la reserva se confirma si nadie tomó el turno. Si otra persona lo tomó, el pago queda con `requiereReembolso` y el motivo `turno_ocupado`. El reembolso se ejecuta en el paso 8.
+- Cada 5 minutos, una tarea marca como `expirada` las reservas pendientes cuyo plazo venció.
+
+Pasarelas (`PAGOS_PASARELA`):
+
+- `simulada` (por defecto): no cobra nada. `urlCheckout` es `simulada://checkout/<referencia>`, y el pago se aprueba o rechaza con `POST /pagos/:id/simular`. No acepta webhooks, y la configuración la prohíbe en producción.
+- `wompi`: necesita las cuatro llaves de Wompi en `.env` (ver `.env.example`). Fuera de producción solo acepta llaves de sandbox (`pub_test_`, `prv_test_`, `test_events_`, `test_integrity_`). Para recibir el webhook en desarrollo, Wompi necesita una URL pública; sin ella, `verificar` confirma el pago igual.
+
 ## Estructura
 
 ```
 src/
 ├── config/            variables de entorno validadas con Zod
-├── database/          conexión a PostgreSQL y esquema de Drizzle
+├── database/          conexión a PostgreSQL, esquema de Drizzle y almacén de claves de idempotencia
 ├── health/            /health y /ready
 ├── comun/             utilidades compartidas (fechas, filtro de reglas incumplidas)
 ├── nucleo/            núcleo genérico

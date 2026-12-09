@@ -42,4 +42,49 @@ describe('esquemaEntorno', () => {
       }),
     ).toThrow();
   });
+
+  describe('pasarela de pagos', () => {
+    const llavesSandbox = {
+      WOMPI_LLAVE_PUBLICA: 'pub_test_abc',
+      WOMPI_LLAVE_PRIVADA: 'prv_test_abc',
+      WOMPI_SECRETO_EVENTOS: 'test_events_abc',
+      WOMPI_SECRETO_INTEGRIDAD: 'test_integrity_abc',
+    };
+
+    it('usa la pasarela simulada por defecto', () => {
+      expect(esquemaEntorno.parse(entornoValido).PAGOS_PASARELA).toBe(
+        'simulada',
+      );
+    });
+
+    it('con Wompi exige las cuatro llaves', () => {
+      expect(() =>
+        esquemaEntorno.parse({ ...entornoValido, PAGOS_PASARELA: 'wompi' }),
+      ).toThrow('Obligatoria cuando PAGOS_PASARELA=wompi');
+      expect(
+        esquemaEntorno.parse({
+          ...entornoValido,
+          ...llavesSandbox,
+          PAGOS_PASARELA: 'wompi',
+        }).WOMPI_API_URL,
+      ).toBe('https://sandbox.wompi.co/v1');
+    });
+
+    it('fuera de producción rechaza las llaves de producción', () => {
+      expect(() =>
+        esquemaEntorno.parse({
+          ...entornoValido,
+          ...llavesSandbox,
+          PAGOS_PASARELA: 'wompi',
+          WOMPI_LLAVE_PRIVADA: 'prv_prod_abc',
+        }),
+      ).toThrow('llaves de sandbox');
+    });
+
+    it('en producción no admite la pasarela simulada', () => {
+      expect(() =>
+        esquemaEntorno.parse({ ...entornoValido, NODE_ENV: 'production' }),
+      ).toThrow('En producción la pasarela debe ser wompi');
+    });
+  });
 });
