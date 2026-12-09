@@ -13,7 +13,9 @@ import { encolarReembolsoDeCobro } from '../../database/reembolsos.js';
 import { ReglaIncumplida } from '../../nucleo/dominio/errores.js';
 import { RELOJ, type Reloj } from '../../nucleo/disponibilidad/puertos.js';
 import type { UsuarioAutenticado } from '../auth/usuario-autenticado.js';
+import { decidirPagoDeDeuda, totalDeDeuda } from '../deudas/reglas-deudas.js';
 import { decidirConfirmacion, estadoDePago } from './decision-de-pago.js';
+import type { IniciarPago } from './pagos.schemas.js';
 import {
   type EstadoTransaccion,
   type EventoPasarela,
@@ -34,7 +36,11 @@ export type ResultadoTransaccion =
   | 'monto_invalido'
   | 'rechazado'
   | 'confirmada'
+  | 'deuda_pagada'
   | 'por_reembolsar';
+
+/** Cuánto dura el checkout de una deuda. */
+const VIGENCIA_COBRO_DEUDA_MS = 30 * 60 * 1000;
 
 @Injectable()
 export class PagosService {
@@ -52,49 +58,15 @@ export class PagosService {
   }
 
   /**
-   * Prepara el cobro de una reserva propia y devuelve la URL del checkout.
-   * Si ya hay un cobro pendiente, lo reutiliza: abrir el pago dos veces no
-   * crea dos cobros.
+   * Prepara el cobro de una reserva o una deuda propia y devuelve la URL
+   * del checkout. Si ya hay un cobro pendiente, lo reutiliza: abrir el pago
+   * dos veces no crea dos cobros.
    */
-  async iniciar(cliente: UsuarioAutenticado, reservaId: string) {
-    const ahora = this.reloj.ahora();
-
-    const { pago, venceEn } = await this.repositorio.enTransaccion(
-      async (tx) => {
-        const reserva = await this.repositorio.leerReserva(reservaId, {
-          ejecutor: tx,
-          bloquear: true,
-        });
-        if (!reserva || reserva.clienteId !== cliente.id) {
-          throw new NotFoundException('Reserva no encontrada');
-        }
-        if (reserva.estado === 'confirmada') {
-          throw new ReglaIncumplida('ya_pagada', 'Esta reserva ya está pagada');
-        }
-        const vigente =
-          reserva.estado === 'pendiente_pago' &&
-          reserva.pagoVenceEn !== null &&
-          reserva.pagoVenceEn > ahora;
-        if (!vigente) {
-          throw new ReglaIncumplida(
-            'plazo_vencido',
-            'El plazo para pagar esta reserva ya venció',
-          );
-        }
-
-        const existente = await this.repositorio.cobroPendiente(tx, reserva.id);
-        // La fila de la reserva está bloqueada: nadie más crea su cobro a la vez.
-        const pago =
-          existente ??
-          (await this.repositorio.crearCobro(tx, {
-            reservaId: reserva.id,
-            monto: reserva.precioTotal,
-            referencia: `R-${randomUUID()}`,
-            proveedor: this.pasarela.nombre,
-          }));
-        return { pago, venceEn: reserva.pagoVenceEn as Date };
-      },
-    );
+  async iniciar(cliente: UsuarioAutenticado, pedido: IniciarPago) {
+    const { pago, venceEn } =
+      'deudaId' in pedido
+        ? await this.prepararCobroDeDeuda(cliente, pedido.deudaId)
+        : await this.prepararCobroDeReserva(cliente, pedido.reservaId);
 
     return {
       pagoId: pago.id,
@@ -109,6 +81,92 @@ export class PagosService {
         venceEn,
       }),
     };
+  }
+
+  private prepararCobroDeReserva(
+    cliente: UsuarioAutenticado,
+    reservaId: string,
+  ) {
+    const ahora = this.reloj.ahora();
+
+    return this.repositorio.enTransaccion(async (tx) => {
+      const reserva = await this.repositorio.leerReserva(reservaId, {
+        ejecutor: tx,
+        bloquear: true,
+      });
+      if (!reserva || reserva.clienteId !== cliente.id) {
+        throw new NotFoundException('Reserva no encontrada');
+      }
+      if (reserva.estado === 'confirmada') {
+        throw new ReglaIncumplida('ya_pagada', 'Esta reserva ya está pagada');
+      }
+      const vigente =
+        reserva.estado === 'pendiente_pago' &&
+        reserva.pagoVenceEn !== null &&
+        reserva.pagoVenceEn > ahora;
+      if (!vigente) {
+        throw new ReglaIncumplida(
+          'plazo_vencido',
+          'El plazo para pagar esta reserva ya venció',
+        );
+      }
+
+      const existente = await this.repositorio.cobroPendiente(tx, {
+        reservaId: reserva.id,
+      });
+      // La fila de la reserva está bloqueada: nadie más crea su cobro a la vez.
+      const pago =
+        existente ??
+        (await this.repositorio.crearCobro(tx, {
+          reservaId: reserva.id,
+          monto: reserva.precioTotal,
+          referencia: `R-${randomUUID()}`,
+          proveedor: this.pasarela.nombre,
+        }));
+      return { pago, venceEn: reserva.pagoVenceEn as Date };
+    });
+  }
+
+  /**
+   * El cobro de una deuda es por su total (valor del daño más la multa, si
+   * venció). Un cobro pendiente por otro monto (se creó antes de la multa)
+   * se anula y se crea uno nuevo.
+   */
+  private prepararCobroDeDeuda(cliente: UsuarioAutenticado, deudaId: string) {
+    const ahora = this.reloj.ahora();
+    return this.repositorio.enTransaccion(async (tx) => {
+      const deuda = await this.repositorio.leerDeuda(deudaId, {
+        ejecutor: tx,
+        bloquear: true,
+      });
+      if (!deuda || deuda.clienteId !== cliente.id) {
+        throw new NotFoundException('Deuda no encontrada');
+      }
+      if (deuda.pagadaEn) {
+        throw new ReglaIncumplida('ya_pagada', 'Esta deuda ya está pagada');
+      }
+
+      const total = totalDeDeuda(deuda);
+      const existente = await this.repositorio.cobroPendiente(tx, { deudaId });
+      if (existente && existente.monto !== total) {
+        await this.repositorio.anularPago(tx, existente.id);
+      }
+      const pago =
+        existente?.monto === total
+          ? existente
+          : await this.repositorio.crearCobro(tx, {
+              deudaId,
+              monto: total,
+              referencia: `M-${randomUUID()}`,
+              proveedor: this.pasarela.nombre,
+              // Con el reloj de la API: decide si empezó a pagar a tiempo.
+              creadoEn: ahora,
+            });
+      return {
+        pago,
+        venceEn: new Date(ahora.getTime() + VIGENCIA_COBRO_DEUDA_MS),
+      };
+    });
   }
 
   /** Evento de la pasarela (webhook). La firma ya se verificó al leerlo. */
@@ -200,7 +258,11 @@ export class PagosService {
     const encontrado = await this.repositorio.buscarPorReferencia(
       transaccion.referencia,
     );
-    if (!encontrado?.reservaId || encontrado.tipo !== 'cobro') {
+    if (
+      !encontrado ||
+      encontrado.tipo !== 'cobro' ||
+      (!encontrado.reservaId && !encontrado.deudaId)
+    ) {
       this.logger.warn(
         `Transacción ${transaccion.id} con referencia desconocida: ${transaccion.referencia}`,
       );
@@ -208,7 +270,15 @@ export class PagosService {
     }
     const nuevoEstado = estadoDePago(transaccion.estado);
     if (nuevoEstado === null) return 'en_curso';
-    const reservaId = encontrado.reservaId;
+    if (encontrado.deudaId) {
+      return this.procesarCobroDeDeuda(
+        transaccion,
+        encontrado.id,
+        encontrado.deudaId,
+        nuevoEstado,
+      );
+    }
+    const reservaId = encontrado.reservaId!;
 
     return this.repositorio.enTransaccion(async (tx) => {
       // Mismo orden de bloqueo que al crear una reserva: cancha, reserva y
@@ -228,33 +298,13 @@ export class PagosService {
       const pago = await this.repositorio.bloquearPago(tx, encontrado.id);
       if (!reserva || !pago) return 'referencia_desconocida';
 
-      // Un pago aprobado ya no cambia. Uno rechazado sí puede aprobarse:
-      // en el checkout el cliente puede reintentar con otra tarjeta.
-      if (
-        pago.estado === 'aprobado' ||
-        (pago.estado !== 'pendiente' && nuevoEstado !== 'aprobado')
-      ) {
-        return 'sin_cambios';
-      }
-
-      if (
-        transaccion.montoCentavos !== pago.monto * 100 ||
-        transaccion.moneda !== 'COP'
-      ) {
-        this.logger.error(
-          `La transacción ${transaccion.id} no coincide con el pago ${pago.referencia}: ` +
-            `${transaccion.montoCentavos} ${transaccion.moneda}, se esperaba ${pago.monto * 100} COP`,
-        );
-        return 'monto_invalido';
-      }
-
-      if (nuevoEstado !== 'aprobado') {
-        await this.repositorio.actualizarPago(tx, pago.id, {
-          estado: nuevoEstado,
-          idTransaccionProveedor: transaccion.id,
-        });
-        return 'rechazado';
-      }
+      const previo = await this.aplicarSiNoAprobado(
+        tx,
+        pago,
+        transaccion,
+        nuevoEstado,
+      );
+      if (previo) return previo;
 
       const decision = decidirConfirmacion(
         { estado: reserva.estado, inicio: reserva.inicio, recursoActivo },
@@ -285,15 +335,108 @@ export class PagosService {
     });
   }
 
+  /**
+   * Cobro de una deuda aprobado: salda la deuda, o lo reembolsa si ya
+   * estaba pagada (en efectivo, por ejemplo) o si es un cobro viejo sin la
+   * multa. Bloquea la deuda y después el pago, igual que el pago en efectivo.
+   */
+  private procesarCobroDeDeuda(
+    transaccion: TransaccionPasarela,
+    pagoId: string,
+    deudaId: string,
+    nuevoEstado: NonNullable<ReturnType<typeof estadoDePago>>,
+  ): Promise<ResultadoTransaccion> {
+    return this.repositorio.enTransaccion(async (tx) => {
+      const deuda = await this.repositorio.leerDeuda(deudaId, {
+        ejecutor: tx,
+        bloquear: true,
+      });
+      const pago = await this.repositorio.bloquearPago(tx, pagoId);
+      if (!deuda || !pago) return 'referencia_desconocida';
+
+      const previo = await this.aplicarSiNoAprobado(
+        tx,
+        pago,
+        transaccion,
+        nuevoEstado,
+      );
+      if (previo) return previo;
+
+      const ahora = this.reloj.ahora();
+      const decision = decidirPagoDeDeuda(deuda, pago);
+      const motivo =
+        decision.accion === 'reembolsar' ? decision.motivo : undefined;
+      await this.repositorio.actualizarPago(tx, pago.id, {
+        estado: 'aprobado',
+        idTransaccionProveedor: transaccion.id,
+        motivoReembolso: motivo,
+      });
+      if (decision.accion === 'saldar') {
+        await this.repositorio.saldarDeuda(
+          tx,
+          deudaId,
+          ahora,
+          decision.quitarMulta,
+        );
+        return 'deuda_pagada';
+      }
+      await encolarReembolsoDeCobro(tx, pago.id, decision.motivo, ahora);
+      this.logger.warn(
+        `Pago ${pago.referencia} de una deuda aprobado sin saldarla (${decision.motivo}): queda por reembolsar`,
+      );
+      return 'por_reembolsar';
+    });
+  }
+
+  /**
+   * Lo común a todo cobro antes de aprobarlo. Un pago aprobado ya no
+   * cambia. Uno rechazado o anulado sí puede aprobarse: en el checkout el
+   * cliente puede reintentar con otra tarjeta. Devuelve un resultado si no
+   * hay nada más que hacer, o null si el pago queda por aprobar.
+   */
+  private async aplicarSiNoAprobado(
+    tx: Parameters<Parameters<PagosRepositorio['enTransaccion']>[0]>[0],
+    pago: Pago,
+    transaccion: TransaccionPasarela,
+    nuevoEstado: NonNullable<ReturnType<typeof estadoDePago>>,
+  ): Promise<ResultadoTransaccion | null> {
+    if (
+      pago.estado === 'aprobado' ||
+      (pago.estado !== 'pendiente' && nuevoEstado !== 'aprobado')
+    ) {
+      return 'sin_cambios';
+    }
+    if (
+      transaccion.montoCentavos !== pago.monto * 100 ||
+      transaccion.moneda !== 'COP'
+    ) {
+      this.logger.error(
+        `La transacción ${transaccion.id} no coincide con el pago ${pago.referencia}: ` +
+          `${transaccion.montoCentavos} ${transaccion.moneda}, se esperaba ${pago.monto * 100} COP`,
+      );
+      return 'monto_invalido';
+    }
+    if (nuevoEstado !== 'aprobado') {
+      await this.repositorio.actualizarPago(tx, pago.id, {
+        estado: nuevoEstado,
+        idTransaccionProveedor: transaccion.id,
+      });
+      return 'rechazado';
+    }
+    return null;
+  }
+
   private async pagoPropio(
     cliente: UsuarioAutenticado,
     pagoId: string,
   ): Promise<Pago> {
     const pago = await this.repositorio.buscarPago(pagoId);
-    const reserva = pago?.reservaId
-      ? await this.repositorio.leerReserva(pago.reservaId)
-      : null;
-    if (!pago || reserva?.clienteId !== cliente.id) {
+    const duena = pago?.reservaId
+      ? (await this.repositorio.leerReserva(pago.reservaId))?.clienteId
+      : pago?.deudaId
+        ? (await this.repositorio.leerDeuda(pago.deudaId))?.clienteId
+        : undefined;
+    if (!pago || duena !== cliente.id) {
       throw new NotFoundException('Pago no encontrado');
     }
     return pago;
@@ -301,14 +444,24 @@ export class PagosService {
 
   private async presentar(cliente: UsuarioAutenticado, pagoId: string) {
     const pago = await this.pagoPropio(cliente, pagoId);
-    const reserva = await this.repositorio.leerReserva(pago.reservaId!);
-    return {
+    const base = {
       id: pago.id,
       referencia: pago.referencia,
       monto: pago.monto,
       estado: pago.estado,
       requiereReembolso: pago.requiereReembolso,
       motivoReembolso: pago.motivoReembolso,
+    };
+    if (pago.deudaId) {
+      const deuda = await this.repositorio.leerDeuda(pago.deudaId);
+      return {
+        ...base,
+        deuda: { id: deuda!.id, pagada: deuda!.pagadaEn !== null },
+      };
+    }
+    const reserva = await this.repositorio.leerReserva(pago.reservaId!);
+    return {
+      ...base,
       reserva: {
         id: reserva!.id,
         // Vencimiento perezoso, igual que en las reservas.

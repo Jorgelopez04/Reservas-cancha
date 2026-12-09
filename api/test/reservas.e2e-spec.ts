@@ -159,8 +159,8 @@ describe('Reservas (e2e)', () => {
     const coordinador = await prueba.crearUsuario('Coordinador', 'coordinador');
     await prueba.pg.query(
       `with r as (
-         insert into reservas (cliente_id, recurso_id, inicio, fin, estado, precio_recurso)
-         values ($1, $2, '2027-02-01T20:00:00Z', '2027-02-01T21:00:00Z', 'asistio', 100000)
+         insert into reservas (cliente_id, recurso_id, inicio, fin, estado, precio_recurso, asistencia_marcada_en)
+         values ($1, $2, '2027-02-01T20:00:00Z', '2027-02-01T21:00:00Z', 'asistio', 100000, '2027-02-01T21:00:00Z')
          returning id
        ), d as (
          insert into reportes_dano (reserva_id, reportado_por, descripcion, estado, valor)

@@ -84,9 +84,9 @@ Plataforma de reservas de escenarios deportivos con asistente de IA. Proyecto de
 
 **Cancelación.** Con 5 horas o más de anticipación se devuelve todo. Con menos, no hay devolución.
 
-**Asistencia.** El coordinador marca si el cliente llegó desde 15 minutos después del inicio. Si no llegó, pierde lo pagado y no queda debiendo. Si el coordinador no informa nada, se asume que asistió.
+**Asistencia.** El coordinador marca durante el turno: "llegó" desde el inicio, y "no llegó" solo después de los 15 minutos de tolerancia. Puede corregir hasta que termina el turno. Si no llegó, pierde lo pagado y no queda debiendo. Si el coordinador no informa nada, al terminar el turno se asume que asistió.
 
-**Daños y deudas.** El coordinador reporta el daño con fotos de evidencia y el administrador le pone el valor. Eso genera una deuda con plazo de 72 horas; si vence, se suma una multa del 20 %. Con una deuda vencida, el cliente no puede reservar hasta pagar.
+**Daños y deudas.** El coordinador reporta el daño cuando termina el turno (hasta 24 horas después), con hasta 5 fotos de evidencia, y el administrador le pone el valor. Eso genera una deuda con plazo de 72 horas; si vence, se suma una multa del 20 %. Con una deuda vencida, el cliente no puede reservar hasta pagar.
 
 ### Roles
 
@@ -114,7 +114,7 @@ Plataforma de reservas de escenarios deportivos con asistente de IA. Proyecto de
 | Reglas incumplidas | Responden 422 con el código de la regla (`duracion`, `fuera_de_horario`, `ya_empezo`…) | La app puede mostrar un mensaje claro para cada caso |
 | Crear reserva | Queda en `pendiente_pago` con el precio de ese momento. Máximo 2 sin pagar por cliente; una deuda vencida impide reservar | Evita que alguien acapare canchas sin pagar |
 | Concurrencia | Restricción `EXCLUDE` en PostgreSQL más un bloqueo por cancha dentro de la transacción, y un reintento si hay interbloqueo | La prueba de concurrencia mostró que, solo con `EXCLUDE`, muchas inserciones simultáneas se interbloquean y PostgreSQL aborta algunas (500). Con el bloqueo, las reservas de una misma cancha esperan su turno y responden 409 |
-| Pruebas de concurrencia | Contra el proyecto `reservas-test` de Supabase: 20 clientes por el mismo turno (solo 1 gana), turnos que se cruzan, un cliente que pide 5 a la vez, desactivar mientras llegan reservas, doble clic al pagar, el mismo pago aprobado 10 veces a la vez, un pago tardío contra una reserva nueva, cancelar 5 veces a la vez, cancelar mientras llega el pago y tres pasadas simultáneas de la tarea de reembolsos | Necesitan conexiones simultáneas reales, que PGlite no ofrece |
+| Pruebas de concurrencia | Contra el proyecto `reservas-test` de Supabase: 20 clientes por el mismo turno (solo 1 gana), turnos que se cruzan, un cliente que pide 5 a la vez, desactivar mientras llegan reservas, doble clic al pagar, el mismo pago aprobado 10 veces a la vez, un pago tardío contra una reserva nueva, cancelar 5 veces a la vez, cancelar mientras llega el pago, tres pasadas simultáneas de la tarea de reembolsos, dos admins que valoran el mismo daño, 8 fotos pedidas a la vez y un pago en efectivo mientras se aprueba el cobro en línea | Necesitan conexiones simultáneas reales, que PGlite no ofrece |
 | Pagos | Web Checkout de Wompi: la API firma la referencia, el monto y el vencimiento con el secreto de integridad, y la app abre la página de Wompi | Los datos de tarjeta nunca pasan por la API (fuera del alcance de PCI) |
 | Confirmación del pago | Webhook firmado (checksum con el secreto de eventos) y, como respaldo, la API consulta la transacción al volver del checkout | Nadie puede falsificar un "pago aprobado"; si el webhook no llega, la reserva se confirma igual |
 | Pago tardío | Si Wompi aprueba después del plazo, la reserva se confirma si el turno sigue libre; si otro lo tomó, el pago queda por reembolsar | El cliente no pierde un turno libre, y `EXCLUDE` sigue impidiendo solapes |
@@ -127,7 +127,10 @@ Plataforma de reservas de escenarios deportivos con asistente de IA. Proyecto de
 | Rol | Se lee de la tabla `perfiles` en cada petición, no del token | Un cambio de rol o un bloqueo aplica de inmediato |
 | Permisos | RBAC: cada rol tiene una lista de permisos y cada ruta pide un permiso; una ruta sin permiso declarado se niega | Agregar un rol no obliga a cambiar las rutas, y olvidar proteger una ruta no la deja abierta |
 | Acceso a datos | RLS activado sin políticas públicas | Nadie entra a la base de datos sin pasar por la API |
-| Fotos | Supabase Storage privado con URLs firmadas (máx. 5 fotos de 5 MB) | Las fotos no pasan por la API; el mismo patrón sirve con S3 |
+| Fotos | Supabase Storage privado con URLs firmadas (máx. 5 fotos de 5 MB). La app sube directo a Storage y después pide confirmar: la API comprueba tamaño y tipo real del archivo. Se usa `@nestjs/storage` con un disco propio para la API REST de Supabase | Las fotos no pasan por la API, y un archivo que no es la imagen declarada no entra |
+| Asistencia | Se marca durante el turno; "no llegó" solo pasada la tolerancia de 15 minutos. Al terminar, una tarea deja `asistio` lo no marcado | Ventana corta y clara para el coordinador, y estado escrito en la base |
+| Daños | Se reportan al terminar el turno y hasta 24 horas después, solo si el cliente llegó | No se confunden los daños de un cliente con los del siguiente |
+| Deudas | Se pagan con el mismo checkout o en efectivo ante el admin. La multa la aplica una tarea en una sola sentencia idempotente. Un cobro que llega tarde o de una deuda ya pagada se reembolsa por la cola | Nadie paga dos veces, y quien empezó a pagar a tiempo no recibe multa |
 | APIs externas | Nager.Date (festivos), Resend (correo), Wompi en modo pruebas (pagos) | |
 | Festivos | Se descargan de Nager.Date y se guardan en la base: al arrancar (año actual y siguiente, si faltan) y cada 1 de diciembre. Si Nager falla, 3 reintentos; si un año sigue faltando, la reserva responde 503 | Nunca se cobra un festivo como día entre semana. El admin puede agregar festivos locales, y la sincronización no los toca |
 | App | Flutter (web, Android e iOS) | |

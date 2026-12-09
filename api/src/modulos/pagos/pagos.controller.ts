@@ -19,7 +19,8 @@ export class PagosController {
   constructor(private readonly pagos: PagosService) {}
 
   /**
-   * Prepara el cobro de una reserva propia y devuelve la URL del checkout.
+   * Prepara el cobro de una reserva o una deuda propia (`reservaId` o
+   * `deudaId`) y devuelve la URL del checkout.
    * Exige `Idempotency-Key`: un doble clic repite la misma respuesta en
    * lugar de procesarse dos veces.
    */
@@ -32,7 +33,7 @@ export class PagosController {
     @Body({ schema: iniciarPagoSchema }) pedido: IniciarPago,
     @UsuarioActual() cliente: UsuarioAutenticado,
   ) {
-    return this.pagos.iniciar(cliente, pedido.reservaId);
+    return this.pagos.iniciar(cliente, pedido);
   }
 
   /**

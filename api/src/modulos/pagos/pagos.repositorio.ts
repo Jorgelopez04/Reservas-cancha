@@ -8,6 +8,7 @@ import type {
 } from '../../database/base-de-datos.js';
 import { codigoErrorPg, ERRORES_PG } from '../../database/errores.js';
 import {
+  deudas,
   type EstadoPago,
   type MotivoReembolso,
   pagos,
@@ -18,6 +19,7 @@ import {
 const columnasPago = {
   id: pagos.id,
   reservaId: pagos.reservaId,
+  deudaId: pagos.deudaId,
   tipo: pagos.tipo,
   monto: pagos.monto,
   estado: pagos.estado,
@@ -105,13 +107,18 @@ export class PagosRepositorio {
     return pago ?? null;
   }
 
-  async cobroPendiente(tx: Ejecutor, reservaId: string) {
+  async cobroPendiente(
+    tx: Ejecutor,
+    de: { reservaId: string } | { deudaId: string },
+  ) {
     const [pago] = await tx
       .select(columnasPago)
       .from(pagos)
       .where(
         and(
-          eq(pagos.reservaId, reservaId),
+          'reservaId' in de
+            ? eq(pagos.reservaId, de.reservaId)
+            : eq(pagos.deudaId, de.deudaId),
           eq(pagos.tipo, 'cobro'),
           eq(pagos.estado, 'pendiente'),
         ),
@@ -119,13 +126,60 @@ export class PagosRepositorio {
     return pago ?? null;
   }
 
+  async anularPago(tx: Ejecutor, pagoId: string) {
+    await tx
+      .update(pagos)
+      .set({ estado: 'anulado' })
+      .where(eq(pagos.id, pagoId));
+  }
+
+  async leerDeuda(
+    deudaId: string,
+    opciones: { ejecutor?: Ejecutor; bloquear?: boolean } = {},
+  ) {
+    const consulta = (opciones.ejecutor ?? this.db)
+      .select({
+        id: deudas.id,
+        clienteId: deudas.clienteId,
+        monto: deudas.monto,
+        multa: deudas.multa,
+        venceEn: deudas.venceEn,
+        pagadaEn: deudas.pagadaEn,
+      })
+      .from(deudas)
+      .where(eq(deudas.id, deudaId));
+    const [deuda] = await (opciones.bloquear
+      ? consulta.for('update')
+      : consulta);
+    return deuda ?? null;
+  }
+
+  /** Salda la deuda; si pagó a tiempo un cobro sin la multa, se la quita. */
+  async saldarDeuda(
+    tx: Ejecutor,
+    deudaId: string,
+    ahora: Date,
+    quitarMulta: boolean,
+  ) {
+    await tx
+      .update(deudas)
+      .set({
+        pagadaEn: ahora,
+        ...(quitarMulta && { multa: 0, multaAplicadaEn: null }),
+      })
+      .where(eq(deudas.id, deudaId));
+  }
+
   async crearCobro(
     tx: Ejecutor,
-    datos: {
-      reservaId: string;
+    datos: (
+      | { reservaId: string; deudaId?: never }
+      | { deudaId: string; reservaId?: never }
+    ) & {
       monto: number;
       referencia: string;
       proveedor: string;
+      creadoEn?: Date;
     },
   ) {
     const [pago] = await tx

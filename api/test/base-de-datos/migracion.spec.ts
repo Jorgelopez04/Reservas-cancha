@@ -63,9 +63,10 @@ describe('Migración: modelo inicial', () => {
   }: DatosReserva) {
     return db.query<{ id: string; precio_total: number }>(
       `insert into reservas
-         (cliente_id, recurso_id, inicio, fin, estado, precio_recurso, precio_alquileres, pago_vence_en, cancelada_en)
+         (cliente_id, recurso_id, inicio, fin, estado, precio_recurso, precio_alquileres, pago_vence_en, cancelada_en, asistencia_marcada_en)
        values ($1, $2, $3, $4, $5::text, 100000, 15000, $6,
-               case when $5::text = 'cancelada' then now() end)
+               case when $5::text = 'cancelada' then now() end,
+               case when $5::text in ('asistio', 'no_asistio') then now() end)
        returning id, precio_total`,
       [clienteId, recursoId, inicio, fin, estado, pagoVenceEn],
     );
@@ -544,6 +545,82 @@ describe('Migración: modelo inicial', () => {
     expect(
       await codigoDeError(insertar('confirmada', new Date().toISOString())),
     ).toBe(ERRORES_PG.check);
+  });
+
+  // -------------------------------------------------------------
+  // Paso 9: asistencia, fotos y pagos de deudas
+  // -------------------------------------------------------------
+  describe('asistencia, fotos y pagos de deudas', () => {
+    it('una reserva con asistencia marcada exige la fecha de la marca', async () => {
+      const recursoId = await crearRecurso();
+      const clienteId = await crearUsuario();
+      const insertar = (estado: string, marcadaEn: string | null) =>
+        db.query(
+          `insert into reservas (cliente_id, recurso_id, inicio, fin, estado, precio_recurso, asistencia_marcada_en)
+           values ($1, $2, $3, $4, $5, 100000, $6)`,
+          [clienteId, recursoId, hora(9), hora(10), estado, marcadaEn],
+        );
+
+      expect(await codigoDeError(insertar('no_asistio', null))).toBe(
+        ERRORES_PG.check,
+      );
+      expect(
+        await codigoDeError(insertar('confirmada', new Date().toISOString())),
+      ).toBe(ERRORES_PG.check);
+    });
+
+    it('crea el bucket privado de fotos con su límite de tamaño y tipos', async () => {
+      const { rows } = await db.query(
+        `select public, file_size_limit, allowed_mime_types
+         from storage.buckets where id = 'evidencias-dano'`,
+      );
+      expect(rows).toEqual([
+        {
+          public: false,
+          file_size_limit: 5242880,
+          allowed_mime_types: ['image/jpeg', 'image/png', 'image/webp'],
+        },
+      ]);
+    });
+
+    it('un pago en efectivo exige quién lo registró, y una deuda tiene un solo cobro pendiente', async () => {
+      const clienteId = await crearUsuario();
+      const adminId = await crearUsuario();
+      const recursoId = await crearRecurso();
+      const { rows: reserva } = await insertarReserva({
+        clienteId,
+        recursoId,
+        inicio: hora(11),
+        fin: hora(12),
+        estado: 'asistio',
+      });
+      const {
+        rows: [deuda],
+      } = await db.query<{ id: string }>(
+        `with r as (
+           insert into reportes_dano (reserva_id, reportado_por, descripcion, estado, valor)
+           values ($1, $2, 'Daño de prueba', 'valorado', 50000) returning id
+         )
+         insert into deudas (cliente_id, reporte_dano_id, monto, vence_en)
+         select $2, id, 50000, now() + interval '72 hours' from r returning id`,
+        [reserva[0].id, clienteId],
+      );
+      const pagar = (proveedor: string, registradoPor: string | null) =>
+        db.query(
+          `insert into pagos (deuda_id, tipo, monto, proveedor, referencia, registrado_por)
+           values ($1, 'cobro', 50000, $2, $3, $4)`,
+          [deuda.id, proveedor, crypto.randomUUID(), registradoPor],
+        );
+
+      expect(await codigoDeError(pagar('efectivo', null))).toBe(
+        ERRORES_PG.check,
+      );
+      expect(await codigoDeError(pagar('wompi', adminId))).toBe(
+        ERRORES_PG.check,
+      );
+      await pagar('wompi', null);
+      expect(await codigoDeError(pagar('wompi', null))).toBe(ERRORES_PG.unico);
+    });
   });
 
   // -------------------------------------------------------------

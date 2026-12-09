@@ -55,7 +55,7 @@ Las pruebas e2e de `test/auth.e2e-spec.ts` firman sus propios tokens con una cla
 $ npm run test:concurrencia
 ```
 
-Corren contra el proyecto `reservas-test` de Supabase, con la conexión de `api/.env.test` (copia `.env.example`). Cubren reservas, pagos y cancelaciones simultáneas: doble clic con la misma clave, el mismo pago aprobado varias veces a la vez, un pago tardío que compite con una reserva nueva del mismo turno, cancelar varias veces a la vez, cancelar mientras llega el pago y varias pasadas de la tarea de reembolsos al mismo tiempo. Cada corrida crea sus propios usuarios y canchas, y los borra al terminar. Antes de la primera corrida, aplica las migraciones a ese proyecto desde la raíz del repositorio:
+Corren contra el proyecto `reservas-test` de Supabase, con la conexión de `api/.env.test` (copia `.env.example`). Cubren reservas, pagos, cancelaciones y deudas simultáneas: doble clic con la misma clave, el mismo pago aprobado varias veces a la vez, un pago tardío que compite con una reserva nueva del mismo turno, cancelar varias veces a la vez, cancelar mientras llega el pago, varias pasadas de la tarea de reembolsos al mismo tiempo, dos admins que valoran el mismo daño, 8 fotos pedidas a la vez y un pago en efectivo mientras se aprueba el cobro en línea. Cada corrida crea sus propios usuarios y canchas, y los borra al terminar. Antes de la primera corrida, aplica las migraciones a ese proyecto desde la raíz del repositorio:
 
 ```bash
 npx supabase db push --remote=<ref-de-reservas-test>
@@ -94,12 +94,25 @@ Todos van con el prefijo `/api` y piden token, salvo `/health` y `/ready`. La do
 | `GET /reservas/mias` | Cliente | Mis reservas |
 | `GET /reservas/:id` | La dueña, o el admin | Una reserva |
 | `POST /reservas/:id/cancelar` | La dueña, o el admin | Cancela la reserva y deja en cola el reembolso que corresponda. El admin debe enviar `motivo` |
-| `POST /pagos` | Cliente | Prepara el cobro de su reserva y devuelve la URL del checkout. Exige la cabecera `Idempotency-Key` |
+| `POST /pagos` | Cliente | Prepara el cobro de su reserva (`reservaId`) o de su deuda (`deudaId`) y devuelve la URL del checkout. Exige la cabecera `Idempotency-Key` |
 | `POST /pagos/:id/verificar` | Cliente | Consulta el pago en la pasarela (respaldo del webhook) |
 | `POST /pagos/:id/simular` | Cliente | Solo con la pasarela simulada: aprueba o rechaza el pago |
 | `POST /pagos/webhook` | Wompi | Eventos firmados de Wompi: pagos y reembolsos (401 si la firma no coincide) |
 | `GET /pagos/reembolsos?estado=rechazado` | Admin | Reembolsos con su motivo, intentos y último error |
 | `POST /pagos/reembolsos/:id/reintentar` | Admin | Vuelve a poner en cola un reembolso rechazado |
+| `GET /agenda?fecha=2027-03-10` | Coordinador, admin | Reservas del día (hoy por defecto) con el cliente de cada cancha y qué asistencia se puede marcar |
+| `POST /reservas/:id/asistencia` | Coordinador | Marca `{ "asistio": true }` o `false`, solo durante el turno |
+| `POST /danos` | Coordinador | Reporta un daño al terminar el turno (hasta 24 horas después) |
+| `GET /danos?estado=pendiente_valoracion` | Admin (todos), coordinador (los suyos) | Reportes de daños |
+| `GET /danos/:id` | Admin, o quien lo reportó | Un reporte con sus fotos (enlaces que vencen en 10 minutos) |
+| `POST /danos/:id/fotos` | Quien lo reportó | Pide la URL firmada para subir una foto (máximo 5, de 5 MB, JPEG, PNG o WebP) |
+| `POST /danos/:id/fotos/:fotoId/confirmar` | Quien lo reportó | Comprueba la foto subida y la agrega al reporte |
+| `POST /danos/:id/valorar` | Admin | Pone el valor del daño: nace una deuda que vence en 72 horas |
+| `POST /danos/:id/descartar` | Admin | Descarta el reporte, sin deuda |
+| `GET /deudas/mias` | Cliente | Mis deudas con su total y estado (`pendiente`, `vencida`, `pagada`) |
+| `GET /deudas?estado=vencida` | Admin | Todas las deudas |
+| `GET /deudas/:id` | La dueña, o el admin | Una deuda |
+| `POST /deudas/:id/pago-efectivo` | Admin | Registra que el cliente pagó el total en efectivo |
 | `GET /festivos?anio=2027` | Todos | Festivos del año |
 | `POST /festivos` | Admin | Agrega un festivo local |
 | `DELETE /festivos/:fecha` | Admin | Borra un festivo local (los oficiales no se borran) |
@@ -148,6 +161,26 @@ Los reembolsos usan una cola en la base de datos (patrón *outbox* transaccional
 3. Wompi los procesa de forma asíncrona: el reembolso queda en `PENDING` y se termina con el evento `refund.updated` o consultándolo cada minuto. El evento se enlaza por nuestra referencia, porque Wompi cambia el formato del id del reembolso.
 4. Si una llamada falla, se reintenta tras 1, 2, 4… minutos (máximo 1 hora). Tras 8 fallos, o si la pasarela lo rechaza, el reembolso queda `rechazado` para que el admin lo revise y lo reintente.
 
+## Asistencia, daños y deudas
+
+**Asistencia.** El coordinador ve la agenda del día y marca durante el turno: "llegó" desde el inicio; "no llegó" solo cuando pasan los 15 minutos de tolerancia. Puede corregir hasta que termina el turno. Al terminar, una tarea que corre cada minuto deja como `asistio` lo que nadie marcó. Quien no llega pierde lo pagado y no queda debiendo.
+
+**Daños.** Se reportan cuando termina el turno, para no confundir los daños de un cliente con los del siguiente, y hasta 24 horas después. Solo en reservas en las que el cliente llegó. Las fotos no pasan por la API:
+
+1. La app pide `POST /danos/:id/fotos` con el tipo y el tamaño, y recibe una URL firmada.
+2. Sube la foto directo a Supabase Storage (bucket privado `evidencias-dano`) con un `PUT` a esa URL.
+3. Llama a `confirmar`. La API comprueba en Storage que el archivo existe, que tiene el tamaño declarado y que sus primeros bytes son de verdad una imagen de ese tipo. Si no, lo borra.
+
+Una foto que nadie confirma se borra a las 3 horas. El máximo de 5 fotos lo garantiza un trigger de la base, aunque lleguen varias a la vez. Para ver las fotos, la API entrega enlaces firmados que vencen en 10 minutos.
+
+El almacenamiento usa `@nestjs/storage` con un disco propio para la API REST de Supabase Storage (`src/config/disco-supabase.ts`); el `S3Disk` oficial no admite el endpoint S3 de Supabase, que tiene una ruta. Sin `SUPABASE_SECRET_KEY`, en desarrollo las fotos van a `.almacen-local/` y la propia API sirve las URLs firmadas. Las pruebas usan un disco en memoria.
+
+**Deudas.** Al valorar un daño nace una deuda que vence a las 72 horas. Cada 5 minutos, una tarea suma la multa del 20 % a las vencidas. Con una deuda vencida el cliente no puede reservar.
+
+- Se paga con el mismo checkout (`POST /pagos` con `deudaId`) por el total: valor más multa.
+- Si el cliente empezó a pagar antes del vencimiento y la multa llegó mientras pagaba, se salda sin multa. Un cobro empezado después del vencimiento por el monto viejo se reembolsa.
+- El admin puede registrar un pago en efectivo. Los cobros pendientes en la pasarela se anulan, y si uno se aprueba después, se reembolsa.
+
 ## Estructura
 
 ```
@@ -161,6 +194,7 @@ src/
 │   ├── disponibilidad/ casos de uso, puertos y adaptadores (Drizzle, festivos, reloj)
 │   ├── recursos/      sede y canchas
 │   ├── reservas/
+│   ├── asistencia/    agenda del día y marca de asistencia
 │   └── tarifas/       tarifas y alquileres
 ├── negocios/canchas/  reglas de las canchas (implementa el contrato Strategy)
 └── modulos/           auth, permisos, usuarios, festivos, pagos, deudas, notificaciones

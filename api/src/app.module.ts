@@ -1,10 +1,12 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
-import { ConfigModule } from '@nestjs/config';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { IdempotencyModule } from '@nestjs/idempotency';
 import { ResilienceModule } from '@nestjs/resilience';
 import { ScheduleModule } from '@nestjs/schedule';
-import { esquemaEntorno } from './config/entorno.js';
+import { StorageModule } from '@nestjs/storage';
+import { opcionesDeAlmacenamiento } from './config/almacenamiento.js';
+import { type Entorno, esquemaEntorno } from './config/entorno.js';
 import { AlmacenIdempotencia } from './database/almacen-idempotencia.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
@@ -24,6 +26,7 @@ import { RecursosModule } from './nucleo/recursos/recursos.module.js';
 import { ReservasModule } from './nucleo/reservas/reservas.module.js';
 import { TarifasModule } from './nucleo/tarifas/tarifas.module.js';
 import { ObserveModule } from './observe.js';
+import { AsistenciaModule } from './nucleo/asistencia/asistencia.module.js';
 
 @Module({
   imports: [
@@ -59,6 +62,12 @@ import { ObserveModule } from './observe.js';
         },
       },
     }),
+    // Fotos de daños: Supabase Storage (S3) o, sin llaves, una carpeta local.
+    StorageModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<Entorno, true>) =>
+        opcionesDeAlmacenamiento(config),
+    }),
     // Claves de idempotencia (pagos). Se guardan en PostgreSQL con
     // AlmacenIdempotencia. `scope` separa las claves de cada usuario: la
     // misma clave de dos personas nunca devuelve la respuesta de la otra.
@@ -72,6 +81,7 @@ import { ObserveModule } from './observe.js';
     // Núcleo genérico
     RecursosModule,
     ReservasModule,
+    AsistenciaModule,
     DisponibilidadModule,
     TarifasModule,
 

@@ -56,6 +56,18 @@ export const esquemaEntorno = z
     // A dónde vuelve el cliente al terminar de pagar (opcional).
     PAGOS_URL_RETORNO: z.url().optional(),
 
+    // Secret key de Supabase (Project Settings → API Keys → Secret keys).
+    // La API la usa para guardar las fotos de daños en Storage. Sin ella, en
+    // desarrollo las fotos van a la carpeta .almacen-local. En producción es
+    // obligatoria. Nunca va en la app ni en el repositorio: salta el RLS.
+    SUPABASE_SECRET_KEY: z
+      .string()
+      .regex(/^sb_secret_/, 'Debe ser una secret key (sb_secret_…)')
+      .optional(),
+    // Dirección pública de esta API: con el almacén local, las URLs firmadas
+    // de subida y descarga apuntan aquí.
+    API_URL_PUBLICA: z.url({ protocol: /^https?$/ }).optional(),
+
     OBSERVE_APP_KEY: z.string().optional(),
     OBSERVE_APP_SECRET: z.string().optional(),
   })
@@ -66,6 +78,15 @@ export const esquemaEntorno = z
       'WOMPI_SECRETO_EVENTOS',
       'WOMPI_SECRETO_INTEGRIDAD',
     ] as const;
+
+    if (entorno.NODE_ENV === 'production' && !entorno.SUPABASE_SECRET_KEY) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SUPABASE_SECRET_KEY'],
+        message:
+          'Obligatoria en producción: las fotos de daños van a Supabase Storage',
+      });
+    }
 
     if (entorno.PAGOS_PASARELA === 'wompi') {
       for (const llave of llaves) {

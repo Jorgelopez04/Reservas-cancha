@@ -1,11 +1,13 @@
 import type { PGlite } from '@electric-sql/pglite';
 import type { INestApplication, Type } from '@nestjs/common';
 import { getDrizzleToken } from '@nestjs/drizzle';
+import { InMemoryDisk, STORAGE_MODULE_OPTIONS } from '@nestjs/storage';
 import { Test } from '@nestjs/testing';
 import { drizzle } from 'drizzle-orm/pglite';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { AppModule } from '../../src/app.module.js';
+import { DISCO_EVIDENCIAS } from '../../src/config/almacenamiento.js';
 import { configurarApp } from '../../src/configurar-app.js';
 import type { Rol } from '../../src/database/esquema.js';
 import { VERIFICADOR_TOKENS } from '../../src/modulos/auth/verificador-tokens.js';
@@ -48,9 +50,22 @@ export class RelojFalso implements Reloj {
 }
 
 /**
+ * Fotos en memoria. Las URLs firmadas apuntan a las rutas de archivos de la
+ * propia API, así las pruebas suben y descargan como lo haría la app.
+ */
+export function crearAlmacenDePrueba() {
+  return new InMemoryDisk({
+    signedUrls: {
+      baseUrl: 'http://api.prueba/api/archivos/evidencias',
+      keys: ['llave-de-prueba-de-al-menos-32-caracteres'],
+    },
+  });
+}
+
+/**
  * La app completa (guards, validación, módulos) sobre PGlite, con tokens
- * firmados por una clave de prueba, Nager.Date simulado y, por defecto, la
- * pasarela de pagos simulada.
+ * firmados por una clave de prueba, Nager.Date simulado, fotos en memoria
+ * y, por defecto, la pasarela de pagos simulada.
  */
 export async function crearAppDePrueba<
   P extends PasarelaDePagos = PasarelaSimulada,
@@ -60,6 +75,7 @@ export async function crearAppDePrueba<
   const festivos = new FuenteFestivosFalsa();
   const reloj = new RelojFalso();
   const pasarela = (opciones.pasarela ?? new PasarelaSimulada()) as P;
+  const almacen = crearAlmacenDePrueba();
 
   const modulo = await Test.createTestingModule({
     imports: [AppModule],
@@ -75,6 +91,11 @@ export async function crearAppDePrueba<
     .useValue(reloj)
     .overrideProvider(PASARELA_DE_PAGOS)
     .useValue(pasarela)
+    .overrideProvider(STORAGE_MODULE_OPTIONS)
+    .useValue({
+      default: DISCO_EVIDENCIAS,
+      disks: { [DISCO_EVIDENCIAS]: almacen },
+    })
     .compile();
 
   const app: INestApplication<App> = modulo.createNestApplication();
@@ -106,6 +127,7 @@ export async function crearAppDePrueba<
     festivos,
     reloj,
     pasarela,
+    almacen,
     firmar: emisor.firmar,
     crearUsuario,
     cerrar,

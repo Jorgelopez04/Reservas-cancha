@@ -14,7 +14,8 @@ const CARPETA_MIGRACIONES = join(
 
 /**
  * Lo mínimo de Supabase que esperan las migraciones: el esquema
- * `extensions` y la tabla `auth.users` (que en Supabase administra Auth).
+ * `extensions`, la tabla `auth.users` (que en Supabase administra Auth) y
+ * la tabla de buckets de Storage.
  */
 const SIMULACION_SUPABASE = `
   create schema if not exists extensions;
@@ -23,6 +24,14 @@ const SIMULACION_SUPABASE = `
     id                  uuid primary key default gen_random_uuid(),
     email               text,
     raw_user_meta_data  jsonb not null default '{}'::jsonb
+  );
+  create schema if not exists storage;
+  create table storage.buckets (
+    id                  text primary key,
+    name                text not null,
+    public              boolean default false,
+    file_size_limit     bigint,
+    allowed_mime_types  text[]
   );
 `;
 
