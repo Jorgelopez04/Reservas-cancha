@@ -1,7 +1,20 @@
 import { Module } from '@nestjs/common';
+import { DisponibilidadModule } from '../disponibilidad/disponibilidad.module.js';
+import { AlmacenReservasDrizzle } from './adaptadores/almacen.drizzle.js';
+import { ALMACEN_RESERVAS } from './puertos.js';
+import { ReservasController } from './reservas.controller.js';
+import { ReservasService } from './reservas.service.js';
 
 /**
- * Núcleo genérico: crear, consultar y cancelar reservas sin solapes.
+ * Núcleo genérico: crear y consultar reservas sin solapes.
  */
-@Module({})
+@Module({
+  imports: [DisponibilidadModule],
+  controllers: [ReservasController],
+  providers: [
+    ReservasService,
+    { provide: ALMACEN_RESERVAS, useClass: AlmacenReservasDrizzle },
+  ],
+  exports: [ReservasService],
+})
 export class ReservasModule {}

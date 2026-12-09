@@ -49,6 +49,18 @@ Las pruebas de `test/base-de-datos` aplican las migraciones de `supabase/migrati
 
 Las pruebas e2e de `test/auth.e2e-spec.ts` firman sus propios tokens con una clave ES256 generada en la prueba (`test/soporte/tokens-de-prueba.ts`) y reemplazan el verificador de Supabase por uno que confía en esa clave. Así prueban el login y los permisos sin cuentas reales.
 
+### Pruebas de concurrencia
+
+```bash
+$ npm run test:concurrencia
+```
+
+Corren contra el proyecto `reservas-test` de Supabase, con la conexión de `api/.env.test` (copia `.env.example`). Cada corrida crea sus propios usuarios y canchas, y los borra al terminar. Antes de la primera corrida, aplica las migraciones a ese proyecto desde la raíz del repositorio:
+
+```bash
+npx supabase db push --remote=<ref-de-reservas-test>
+```
+
 ## Autenticación y permisos
 
 - Cada petición a `/api/*` debe traer `Authorization: Bearer <token de Supabase>`. La API verifica la firma con las claves públicas del proyecto (`/auth/v1/.well-known/jwks.json`), el emisor y la audiencia `authenticated`.
@@ -78,6 +90,9 @@ Todos van con el prefijo `/api` y piden token, salvo `/health` y `/ready`. La do
 | `PATCH /alquileres/:codigo` | Admin | Cambia nombre, precio o si está disponible |
 | `GET /disponibilidad?fecha=2027-03-12&tipo=futbol_5` | Todos | Canchas del deporte y el estado de cada turno ese día (de hoy a 30 días) |
 | `POST /cotizaciones` | Todos | Precio de una reserva con su desglose, sin reservar |
+| `POST /reservas` | Cliente | Aparta un turno en `pendiente_pago` (409 si ya lo tomó alguien; 422 si incumple una regla) |
+| `GET /reservas/mias` | Cliente | Mis reservas |
+| `GET /reservas/:id` | La dueña, o el admin | Una reserva |
 | `GET /festivos?anio=2027` | Todos | Festivos del año |
 | `POST /festivos` | Admin | Agrega un festivo local |
 | `DELETE /festivos/:fecha` | Admin | Borra un festivo local (los oficiales no se borran) |

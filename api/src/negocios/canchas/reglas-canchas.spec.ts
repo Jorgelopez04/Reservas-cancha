@@ -76,6 +76,40 @@ describe('Reglas de las canchas', () => {
     ).toBeNull();
   });
 
+  describe('plazo de pago', () => {
+    const turno = (inicio: string) => ({
+      inicio: new Date(inicio),
+      fin: new Date(new Date(inicio).getTime() + 3600_000),
+    });
+
+    it('con más de 2 horas de anticipación, vence 2 horas antes del turno', () => {
+      expect(
+        reglas
+          .vencimientoDelPago(turno('2027-03-12T23:00:00Z'), ahora)
+          .toISOString(),
+      ).toBe('2027-03-12T21:00:00.000Z');
+    });
+
+    it('con menos de 2 horas, da 10 minutos para pagar', () => {
+      // Ahora son las 10:00; el turno es a las 11:00 (Bogotá).
+      expect(
+        reglas
+          .vencimientoDelPago(turno('2027-03-10T16:00:00Z'), ahora)
+          .toISOString(),
+      ).toBe('2027-03-10T15:10:00.000Z');
+    });
+
+    it('el apartado nunca pasa del inicio del turno', () => {
+      const casiYa = new Date('2027-03-10T15:55:00Z');
+
+      expect(
+        reglas
+          .vencimientoDelPago(turno('2027-03-10T16:00:00Z'), casiYa)
+          .toISOString(),
+      ).toBe('2027-03-10T16:00:00.000Z');
+    });
+  });
+
   it('cobra la tarifa por hora por cada hora', () => {
     expect(
       reglas.precioRecurso(130000, {

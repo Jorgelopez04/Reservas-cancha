@@ -4,6 +4,7 @@ export const ERRORES_PG = {
   check: '23514',
   unico: '23505',
   llaveForanea: '23503',
+  interbloqueo: '40P01',
 } as const;
 
 /**

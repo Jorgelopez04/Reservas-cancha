@@ -85,6 +85,12 @@ export function fechaLocal(instante: Date, zona: string): string {
   return `${p.anio}-${String(p.mes).padStart(2, '0')}-${String(p.dia).padStart(2, '0')}`;
 }
 
+/** Hora local ('HH:MM') de un instante en la zona. */
+export function horaLocal(instante: Date, zona: string): string {
+  const p = partesLocales(instante, zona);
+  return horaDe(p.hora * 60 + p.minuto);
+}
+
 export function sumarDias(fecha: string, dias: number): string {
   const [anio, mes, dia] = fecha.split('-').map(Number);
   return new Date(Date.UTC(anio, mes - 1, dia + dias))
