@@ -51,4 +51,10 @@ export interface ReglasDeNegocio {
 
   /** Precio del recurso (sin alquileres) a partir de la tarifa del día. */
   precioRecurso(precioHora: number, solicitud: Solicitud): number;
+
+  /** Cuántas reservas sin pagar puede tener un cliente a la vez. */
+  readonly pendientesPorCliente: number;
+
+  /** Hasta cuándo se puede pagar una reserva creada `ahora`. */
+  vencimientoDelPago(intervalo: Intervalo, ahora: Date): Date;
 }

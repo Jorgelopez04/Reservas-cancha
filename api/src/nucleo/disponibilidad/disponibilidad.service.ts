@@ -95,6 +95,14 @@ export class DisponibilidadService {
   }
 
   async cotizar(pedido: PedidoCotizacion) {
+    return (await this.prepararCotizacion(pedido)).cotizacion;
+  }
+
+  /**
+   * Valida el pedido con las reglas del negocio y calcula su precio. Lo usan
+   * la cotización y la creación de reservas, así las dos cobran lo mismo.
+   */
+  async prepararCotizacion(pedido: PedidoCotizacion) {
     const ahora = this.reloj.ahora();
     const recurso = await this.catalogo.recursoActivo(pedido.recursoId);
     if (!recurso) throw new NotFoundException('Cancha no encontrada');
@@ -116,7 +124,7 @@ export class DisponibilidadService {
         .then((lista) => lista.length > 0),
     ]);
 
-    return {
+    const cotizacion = {
       recurso: {
         id: recurso.id,
         nombre: recurso.nombre,
@@ -132,6 +140,7 @@ export class DisponibilidadService {
       disponible: !ocupado,
       ...desglosar(reglas.precioRecurso(precioHora, pedido), alquileres),
     };
+    return { cotizacion, reglas, intervalo, zonaHoraria: horario.zonaHoraria };
   }
 
   private async horario(): Promise<HorarioSede> {

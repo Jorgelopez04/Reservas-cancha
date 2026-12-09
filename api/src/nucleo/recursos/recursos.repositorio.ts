@@ -82,8 +82,8 @@ export class RecursosRepositorio {
 
   /**
    * Bloquea la fila de la cancha hasta el fin de la transacción. La creación
-   * de reservas (paso 6) bloqueará la misma fila en modo compartido, así no
-   * entra una reserva nueva mientras se desactiva.
+   * de reservas bloquea la misma fila, así no entra una reserva nueva
+   * mientras se desactiva.
    */
   async bloquear(id: string, ejecutor: Ejecutor): Promise<boolean> {
     const filas = await ejecutor

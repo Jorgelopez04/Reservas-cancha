@@ -19,7 +19,9 @@ import {
  * - turnos de 1 hora que empiezan en hora en punto, dentro del horario de la sede;
  * - de 1 a 3 horas seguidas;
  * - desde hoy hasta 30 días después, y antes de que empiece el turno;
- * - precio = tarifa por hora del día × horas.
+ * - precio = tarifa por hora del día × horas;
+ * - máximo 2 reservas sin pagar por cliente; una reserva sin pagar se libera
+ *   2 horas antes del turno (si faltan menos, se aparta 10 minutos).
  */
 export class ReglasCanchas implements ReglasDeNegocio {
   readonly negocio = 'canchas';
@@ -27,6 +29,12 @@ export class ReglasCanchas implements ReglasDeNegocio {
   static readonly HORAS_MINIMAS = 1;
   static readonly HORAS_MAXIMAS = 3;
   static readonly DIAS_DE_ANTELACION = 30;
+  /** Una reserva sin pagar se libera 2 horas antes del turno. */
+  static readonly LIBERACION_ANTES_DEL_TURNO_MS = 2 * 60 * 60 * 1000;
+  /** Si faltan menos de 2 horas, hay que pagar ya: se aparta 10 minutos. */
+  static readonly APARTADO_INMEDIATO_MS = 10 * 60 * 1000;
+
+  readonly pendientesPorCliente = 2;
 
   bloquesDelDia(fecha: string, horario: HorarioSede): Bloque[] {
     const bloques: Bloque[] = [];
@@ -106,5 +114,19 @@ export class ReglasCanchas implements ReglasDeNegocio {
 
   precioRecurso(precioHora: number, solicitud: Solicitud): number {
     return precioHora * solicitud.horas;
+  }
+
+  vencimientoDelPago(intervalo: Intervalo, ahora: Date): Date {
+    const liberacion =
+      intervalo.inicio.getTime() - ReglasCanchas.LIBERACION_ANTES_DEL_TURNO_MS;
+    if (liberacion > ahora.getTime()) return new Date(liberacion);
+
+    // Nunca después del inicio del turno.
+    return new Date(
+      Math.min(
+        ahora.getTime() + ReglasCanchas.APARTADO_INMEDIATO_MS,
+        intervalo.inicio.getTime(),
+      ),
+    );
   }
 }

@@ -11,3 +11,14 @@ export class ReglaIncumplida extends Error {
     this.name = 'ReglaIncumplida';
   }
 }
+
+/**
+ * Otra reserva vigente ya ocupa ese turno. Lo detecta la restricción
+ * EXCLUDE de PostgreSQL aunque las dos peticiones lleguen a la vez.
+ */
+export class TurnoOcupado extends Error {
+  constructor() {
+    super('Ese turno acaba de ser reservado');
+    this.name = 'TurnoOcupado';
+  }
+}
