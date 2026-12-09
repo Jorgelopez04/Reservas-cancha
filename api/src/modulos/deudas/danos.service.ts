@@ -18,6 +18,8 @@ import type { EstadoReporteDano } from '../../database/esquema.js';
 import { ReglaIncumplida } from '../../nucleo/dominio/errores.js';
 import { RELOJ, type Reloj } from '../../nucleo/disponibilidad/puertos.js';
 import type { UsuarioAutenticado } from '../auth/usuario-autenticado.js';
+import { TEMAS } from '../notificaciones/eventos.js';
+import { Notificador } from '../notificaciones/notificador.js';
 import { tienePermiso } from '../permisos/permisos.js';
 import { DanosRepositorio, type Foto } from './danos.repositorio.js';
 import {
@@ -51,6 +53,7 @@ export class DanosService {
     private readonly repositorio: DanosRepositorio,
     @Inject(RELOJ) private readonly reloj: Reloj,
     storage: Storage,
+    private readonly notificador: Notificador,
   ) {
     this.disco = storage.disk(DISCO_EVIDENCIAS);
   }
@@ -220,13 +223,15 @@ export class DanosService {
         porId: admin.id,
         ahora,
       });
-      await this.repositorio.crearDeuda(tx, {
+      const deudaId = await this.repositorio.crearDeuda(tx, {
         clienteId: reporte.clienteId,
         reporteDanoId: id,
         monto: valor,
         venceEn: new Date(ahora.getTime() + PLAZO_DEUDA_MS),
       });
+      await this.notificador.avisar(tx, { tema: TEMAS.deudaCreada, deudaId });
     });
+    this.notificador.despertar();
     return this.obtener(admin, id);
   }
 

@@ -624,6 +624,38 @@ describe('Migración: modelo inicial', () => {
   });
 
   // -------------------------------------------------------------
+  // Paso 10: correos
+  // -------------------------------------------------------------
+  describe('correos', () => {
+    it('crea el esquema del outbox en la versión que pide @nestjs/outbox', async () => {
+      const { PostgresOutboxStore } = await import('@nestjs/outbox/postgres');
+      const { rows } = await db.query<{ version: number }>(
+        'select max(version) as version from nest_outbox.migrations',
+      );
+      expect(rows[0].version).toBe(PostgresOutboxStore.schemaVersion);
+      const { rows: tablas } = await db.query<{ tablename: string }>(
+        `select tablename from pg_tables
+         where schemaname = 'nest_outbox' and not rowsecurity`,
+      );
+      expect(tablas).toEqual([]);
+    });
+
+    it('agrega las marcas de los recordatorios', async () => {
+      const { rows } = await db.query<{ columna: string }>(
+        `select table_name || '.' || column_name as columna
+         from information_schema.columns
+         where table_schema = 'public' and column_name like 'recordatorio%'
+         order by 1`,
+      );
+      expect(rows.map((r) => r.columna)).toEqual([
+        'deudas.recordatorio_en',
+        'reservas.recordatorio_pago_en',
+        'reservas.recordatorio_turno_en',
+      ]);
+    });
+  });
+
+  // -------------------------------------------------------------
   // Seguridad
   // -------------------------------------------------------------
   it('activa RLS en todas las tablas públicas', async () => {

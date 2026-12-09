@@ -1,6 +1,8 @@
 import type { PGlite } from '@electric-sql/pglite';
 import type { INestApplication, Type } from '@nestjs/common';
 import { getDrizzleToken } from '@nestjs/drizzle';
+import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
+import { OutboxRelay } from '@nestjs/outbox';
 import { InMemoryDisk, STORAGE_MODULE_OPTIONS } from '@nestjs/storage';
 import { Test } from '@nestjs/testing';
 import { drizzle } from 'drizzle-orm/pglite';
@@ -76,6 +78,7 @@ export async function crearAppDePrueba<
   const reloj = new RelojFalso();
   const pasarela = (opciones.pasarela ?? new PasarelaSimulada()) as P;
   const almacen = crearAlmacenDePrueba();
+  const correos = new InMemoryMailTransport();
 
   const modulo = await Test.createTestingModule({
     imports: [AppModule],
@@ -91,6 +94,8 @@ export async function crearAppDePrueba<
     .useValue(reloj)
     .overrideProvider(PASARELA_DE_PAGOS)
     .useValue(pasarela)
+    .overrideProvider(MailTransport)
+    .useValue(correos)
     .overrideProvider(STORAGE_MODULE_OPTIONS)
     .useValue({
       default: DISCO_EVIDENCIAS,
@@ -104,16 +109,30 @@ export async function crearAppDePrueba<
 
   /** Registra una cuenta (el trigger crea su perfil) y devuelve su token. */
   async function crearUsuario(nombre: string, rol: Rol = 'cliente') {
+    const email = `${crypto.randomUUID()}@prueba.co`;
     const { rows } = await pg.query<{ id: string }>(
       `insert into auth.users (email, raw_user_meta_data)
        values ($1, $2) returning id`,
-      [`${crypto.randomUUID()}@prueba.co`, JSON.stringify({ nombre })],
+      [email, JSON.stringify({ nombre })],
     );
     const id = rows[0].id;
     if (rol !== 'cliente') {
       await pg.query('update perfiles set rol = $1 where id = $2', [rol, id]);
     }
-    return { id, token: await emisor.firmar(id) };
+    return { id, email, token: await emisor.firmar(id) };
+  }
+
+  /**
+   * Corre el relay del outbox (apagado en las pruebas) hasta vaciarlo: los
+   * correos que dejaron las transacciones llegan a `correos`.
+   */
+  async function entregarCorreos() {
+    const relay = app.get(OutboxRelay);
+    for (let vuelta = 0; vuelta < 20; vuelta++) {
+      const { claimed } = await relay.runOnce();
+      if (claimed === 0) return;
+    }
+    throw new Error('El outbox no se vació en 20 vueltas');
   }
 
   async function cerrar() {
@@ -128,6 +147,8 @@ export async function crearAppDePrueba<
     reloj,
     pasarela,
     almacen,
+    correos,
+    entregarCorreos,
     firmar: emisor.firmar,
     crearUsuario,
     cerrar,

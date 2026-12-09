@@ -51,6 +51,10 @@ export interface ReservaACancelar extends Intervalo {
 
 export type MotivoDevolucion = 'cancelada_por_cliente' | 'cancelada_por_admin';
 
+/** Lo que se le devuelve al cliente al cancelar. */
+export type Devolucion =
+  { tipo: 'total'; monto: number } | { tipo: 'ninguna' | 'sin_pago'; monto: 0 };
+
 /** Operaciones que solo tienen sentido dentro de la transacción de reserva. */
 export interface OperacionesReserva {
   /**
@@ -97,6 +101,11 @@ export interface OperacionesReserva {
     motivo: MotivoDevolucion,
     ahora: Date,
   ): Promise<number>;
+  /** Deja en cola el correo de la cancelación, en esta misma transacción. */
+  avisarCancelacion(
+    reservaId: string,
+    datos: { devolucion: Devolucion; porAdmin: boolean },
+  ): Promise<void>;
 }
 
 export interface AlmacenReservas {

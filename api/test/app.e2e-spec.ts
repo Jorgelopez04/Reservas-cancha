@@ -1,4 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
+import { InMemoryOutboxStore } from '@nestjs/outbox';
+import { PostgresOutboxStore } from '@nestjs/outbox/postgres';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
@@ -9,9 +11,14 @@ describe('App (e2e)', () => {
   let app: INestApplication<App>;
 
   beforeAll(async () => {
+    // Sin base de datos: el store de PostgreSQL del outbox verifica sus
+    // tablas al arrancar, así que aquí se usa el de memoria.
     const modulo = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      .overrideProvider(PostgresOutboxStore)
+      .useValue(new InMemoryOutboxStore())
+      .compile();
 
     app = modulo.createNestApplication();
     configurarApp(app);

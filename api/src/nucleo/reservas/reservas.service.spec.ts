@@ -93,6 +93,8 @@ function crearEscenario(
       pasos.push(`encolarReembolsos:${motivo}`);
       return estado.pagado;
     },
+    avisarCancelacion: async (_id, { devolucion, porAdmin }) =>
+      void pasos.push(`avisar:${devolucion.tipo}${porAdmin ? ':admin' : ''}`),
   };
   const almacen = {
     enTransaccion: (trabajo: (o: OperacionesReserva) => Promise<unknown>) =>
@@ -228,6 +230,7 @@ describe('Caso de uso: cancelar reserva', () => {
       'cancelar',
       'anularCobros',
       'encolarReembolsos:cancelada_por_cliente',
+      'avisar:total',
     ]);
     expect(respuesta.devolucion).toEqual({ tipo: 'total', monto: 100000 });
   });
@@ -243,7 +246,12 @@ describe('Caso de uso: cancelar reserva', () => {
 
     const respuesta = await servicio.cancelar(cliente, 'reserva-1', null);
 
-    expect(pasos).toEqual(['bloquearReserva', 'cancelar', 'anularCobros']);
+    expect(pasos).toEqual([
+      'bloquearReserva',
+      'cancelar',
+      'anularCobros',
+      'avisar:ninguna',
+    ]);
     expect(respuesta.devolucion).toEqual({ tipo: 'ninguna', monto: 0 });
   });
 

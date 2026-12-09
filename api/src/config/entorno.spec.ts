@@ -111,4 +111,40 @@ describe('esquemaEntorno', () => {
       ).toThrow('Obligatoria en producción');
     });
   });
+
+  describe('correos (Resend)', () => {
+    it('sin API key arranca en desarrollo, con el remitente de prueba de Resend', () => {
+      const entorno = esquemaEntorno.parse(entornoValido);
+      expect(entorno.RESEND_API_KEY).toBeUndefined();
+      expect(entorno.CORREO_REMITENTE).toBe('Reservas <onboarding@resend.dev>');
+      expect(entorno.OUTBOX_RELAY).toBe('on');
+    });
+
+    it('la API key debe ser de Resend, y la redirección un correo', () => {
+      expect(() =>
+        esquemaEntorno.parse({ ...entornoValido, RESEND_API_KEY: 'sk_123' }),
+      ).toThrow('Debe ser una API key de Resend');
+      expect(() =>
+        esquemaEntorno.parse({
+          ...entornoValido,
+          CORREOS_REDIRIGIR_A: 'no-es-correo',
+        }),
+      ).toThrow();
+    });
+
+    it('en producción la API key es obligatoria', () => {
+      const resultado = esquemaEntorno.safeParse({
+        ...entornoValido,
+        NODE_ENV: 'production',
+      });
+      expect(resultado.success).toBe(false);
+      expect(
+        resultado.error?.issues.some(
+          (i) =>
+            i.path[0] === 'RESEND_API_KEY' &&
+            i.message.includes('sin ella no salen los correos'),
+        ),
+      ).toBe(true);
+    });
+  });
 });

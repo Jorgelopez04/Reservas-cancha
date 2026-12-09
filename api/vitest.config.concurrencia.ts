@@ -26,6 +26,8 @@ export default defineConfig({
     env: {
       NODE_ENV: 'test',
       FESTIVOS_SINCRONIZAR_AL_ARRANCAR: 'false',
+      // Las pruebas ejecutan el relay del outbox cuando lo necesitan.
+      OUTBOX_RELAY: 'off',
     },
   },
 });

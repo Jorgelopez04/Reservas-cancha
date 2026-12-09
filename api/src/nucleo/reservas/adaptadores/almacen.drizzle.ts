@@ -13,7 +13,10 @@ import {
   lte,
   sql,
 } from 'drizzle-orm';
-import type { BaseDeDatos, Ejecutor } from '../../../database/base-de-datos.js';
+import type {
+  BaseDeDatos,
+  Transaccion,
+} from '../../../database/base-de-datos.js';
 import { codigoErrorPg, ERRORES_PG } from '../../../database/errores.js';
 import {
   catalogoAlquiler,
@@ -28,10 +31,13 @@ import {
   anularCobrosPendientes,
   encolarReembolsosDeReserva,
 } from '../../../database/reembolsos.js';
+import { TEMAS } from '../../../modulos/notificaciones/eventos.js';
+import { Notificador } from '../../../modulos/notificaciones/notificador.js';
 import { TurnoOcupado } from '../../dominio/errores.js';
 import type { Intervalo } from '../../dominio/reglas-de-negocio.js';
 import type {
   AlmacenReservas,
+  Devolucion,
   MotivoDevolucion,
   NuevaReserva,
   OperacionesReserva,
@@ -71,7 +77,13 @@ type FilaReserva = Omit<ReservaGuardada, 'recurso' | 'alquileres'> & {
 };
 
 class OperacionesDrizzle implements OperacionesReserva {
-  constructor(private readonly tx: Ejecutor) {}
+  /** Si la transacción dejó correos en el outbox. */
+  avisos = 0;
+
+  constructor(
+    private readonly tx: Transaccion,
+    private readonly notificador: Notificador,
+  ) {}
 
   async bloquearCliente(clienteId: string) {
     await this.tx
@@ -225,12 +237,27 @@ class OperacionesDrizzle implements OperacionesReserva {
   encolarReembolsos(reservaId: string, motivo: MotivoDevolucion, ahora: Date) {
     return encolarReembolsosDeReserva(this.tx, reservaId, motivo, ahora);
   }
+
+  async avisarCancelacion(
+    reservaId: string,
+    datos: { devolucion: Devolucion; porAdmin: boolean },
+  ) {
+    await this.notificador.avisar(this.tx, {
+      tema: TEMAS.reservaCancelada,
+      reservaId,
+      ...datos,
+    });
+    this.avisos++;
+  }
 }
 
 /** Adaptador de PostgreSQL (Drizzle) para el puerto `AlmacenReservas`. */
 @Injectable()
 export class AlmacenReservasDrizzle implements AlmacenReservas {
-  constructor(@InjectDrizzle() private readonly db: BaseDeDatos) {}
+  constructor(
+    @InjectDrizzle() private readonly db: BaseDeDatos,
+    private readonly notificador: Notificador,
+  ) {}
 
   /**
    * Si PostgreSQL aborta la transacción por un interbloqueo (40P01), se
@@ -241,9 +268,13 @@ export class AlmacenReservasDrizzle implements AlmacenReservas {
   ): Promise<T> {
     for (let intento = 1; ; intento++) {
       try {
-        return await this.db.transaction((tx) =>
-          trabajo(new OperacionesDrizzle(tx)),
-        );
+        const operaciones = await this.db.transaction(async (tx) => {
+          const ops = new OperacionesDrizzle(tx, this.notificador);
+          return { ops, resultado: await trabajo(ops) };
+        });
+        // Ya confirmada: el relay envía los correos sin esperar al sondeo.
+        if (operaciones.ops.avisos) this.notificador.despertar();
+        return operaciones.resultado;
       } catch (error) {
         if (intento >= 2 || codigoErrorPg(error) !== ERRORES_PG.interbloqueo)
           throw error;

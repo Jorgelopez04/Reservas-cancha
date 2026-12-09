@@ -68,6 +68,26 @@ export const esquemaEntorno = z
     // de subida y descarga apuntan aquí.
     API_URL_PUBLICA: z.url({ protocol: /^https?$/ }).optional(),
 
+    // Correos con Resend (resend.com → API Keys, permiso Sending access).
+    // Sin ella, en desarrollo los correos solo se escriben en el log.
+    RESEND_API_KEY: z
+      .string()
+      .regex(/^re_/, 'Debe ser una API key de Resend (re_…)')
+      .optional(),
+    // Remitente. Sin dominio propio verificado en Resend, solo sirve
+    // onboarding@resend.dev, y Resend solo entrega al correo de la cuenta.
+    CORREO_REMITENTE: z
+      .string()
+      .min(3)
+      .default('Reservas <onboarding@resend.dev>'),
+    // Solo en desarrollo: todos los correos van a esta dirección (la de la
+    // cuenta de Resend), y el destinatario real aparece en el correo. En
+    // pruebas y en producción se ignora.
+    CORREOS_REDIRIGIR_A: z.email().optional(),
+    // `off` apaga el relay del outbox en esta instancia (pruebas, o
+    // instancias que solo atienden la API).
+    OUTBOX_RELAY: z.enum(['on', 'off']).default('on'),
+
     OBSERVE_APP_KEY: z.string().optional(),
     OBSERVE_APP_SECRET: z.string().optional(),
   })
@@ -78,6 +98,14 @@ export const esquemaEntorno = z
       'WOMPI_SECRETO_EVENTOS',
       'WOMPI_SECRETO_INTEGRIDAD',
     ] as const;
+
+    if (entorno.NODE_ENV === 'production' && !entorno.RESEND_API_KEY) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['RESEND_API_KEY'],
+        message: 'Obligatoria en producción: sin ella no salen los correos',
+      });
+    }
 
     if (entorno.NODE_ENV === 'production' && !entorno.SUPABASE_SECRET_KEY) {
       ctx.addIssue({
