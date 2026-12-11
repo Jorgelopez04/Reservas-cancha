@@ -68,6 +68,33 @@ void main() {
     });
   });
 
+  group('cancelable', () {
+    final inicio = DateTime.utc(2026, 12, 10, 23);
+
+    test('confirmada o por pagar, solo antes de empezar', () {
+      final antes = inicio.subtract(const Duration(minutes: 1));
+      expect(turno(EstadoReserva.confirmada, inicio).cancelable(antes), isTrue);
+      expect(
+        turno(EstadoReserva.pendientePago, inicio).cancelable(antes),
+        isTrue,
+      );
+      expect(
+        turno(EstadoReserva.confirmada, inicio).cancelable(inicio),
+        isFalse,
+      );
+    });
+
+    test('no si ya se jugó', () {
+      expect(
+        turno(
+          EstadoReserva.asistio,
+          inicio,
+        ).cancelable(inicio.subtract(const Duration(hours: 1))),
+        isFalse,
+      );
+    });
+  });
+
   group('validarPesos', () {
     test('pide un valor dentro de los límites', () {
       expect(validarPesos(''), isNotNull);

@@ -312,7 +312,10 @@ class ApiDemo extends Interceptor {
       ],
       ('GET', ['reservas', final id]) => _reservas[id],
       ('POST', ['reservas']) => _reservar(cuerpo),
-      ('POST', ['reservas', final id, 'cancelar']) => _cancelar(id),
+      ('POST', ['reservas', final id, 'cancelar']) => _cancelar(
+        id,
+        motivo: cuerpo['motivo'] as String?,
+      ),
       ('GET', ['deudas', 'mias']) => _deudas.values.toList(),
       ('POST', ['pagos']) => _iniciarPago(cuerpo),
       ('POST', ['pagos', final id, 'simular']) => _simular(
@@ -419,15 +422,34 @@ class ApiDemo extends Interceptor {
     );
   }
 
-  Json? _cancelar(String id) {
+  Json? _cancelar(String id, {String? motivo}) {
     final r = _reservas[id];
     if (r == null) return null;
     final inicio = DateTime.parse(r['inicio'] as String);
     final pagada = r['estado'] == 'confirmada';
-    final todo = inicio.difference(DateTime.now()) >= const Duration(hours: 5);
+    // El admin (con motivo) siempre devuelve todo.
+    final porAdmin = motivo != null;
+    final todo =
+        porAdmin ||
+        inicio.difference(DateTime.now()) >= const Duration(hours: 5);
+    if (pagada && todo) {
+      _reembolsos.insert(0, {
+        'id': _id('reembolso'),
+        'reservaId': id,
+        'monto': r['precioTotal'],
+        'estado': 'pendiente',
+        'referencia': 'R-demo-$id',
+        'motivo': motivo ?? 'Cancelada por el cliente',
+        'intentos': 0,
+        'ultimoError': null,
+        'proximoIntentoEn': null,
+        'creadoEn': DateTime.now().toUtc().toIso8601String(),
+      });
+    }
     r
       ..['estado'] = 'cancelada'
       ..['canceladaEn'] = DateTime.now().toUtc().toIso8601String()
+      ..['motivoCancelacion'] = motivo
       ..['pagoVenceEn'] = null;
     return {
       ...r,

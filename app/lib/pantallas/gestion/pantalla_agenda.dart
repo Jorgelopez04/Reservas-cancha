@@ -12,6 +12,7 @@ import '../../core/tema/tema.dart';
 import '../../datos/modelos/gestion.dart';
 import '../../datos/modelos/modelos.dart';
 import '../../estado/gestion.dart';
+import 'cancelar_reserva.dart';
 import 'comunes.dart';
 import 'reportar_dano.dart';
 
@@ -69,6 +70,7 @@ class _PantallaAgendaState extends ConsumerState<PantallaAgenda> {
               agenda: value,
               puedeMarcar: permisos.contains('asistencia:marcar'),
               puedeReportar: permisos.contains('danos:reportar'),
+              puedeCancelar: permisos.contains('reservas:cancelar_todas'),
             ),
             AsyncError(:final error) => Mensaje(
               titulo: 'No pudimos cargar la agenda',
@@ -99,11 +101,13 @@ class _Lista extends StatelessWidget {
     required this.agenda,
     required this.puedeMarcar,
     required this.puedeReportar,
+    required this.puedeCancelar,
   });
 
   final Agenda agenda;
   final bool puedeMarcar;
   final bool puedeReportar;
+  final bool puedeCancelar;
 
   @override
   Widget build(BuildContext context) {
@@ -157,6 +161,7 @@ class _Lista extends StatelessWidget {
                 ahora: ahora,
                 puedeMarcar: puedeMarcar,
                 puedeReportar: puedeReportar,
+                puedeCancelar: puedeCancelar,
               ),
             ),
           ),
@@ -209,12 +214,14 @@ class _Turno extends ConsumerStatefulWidget {
     required this.ahora,
     required this.puedeMarcar,
     required this.puedeReportar,
+    required this.puedeCancelar,
   });
 
   final ReservaAgenda reserva;
   final DateTime ahora;
   final bool puedeMarcar;
   final bool puedeReportar;
+  final bool puedeCancelar;
 
   @override
   ConsumerState<_Turno> createState() => _TurnoState();
@@ -255,6 +262,7 @@ class _TurnoState extends ConsumerState<_Turno> {
     final mostrarMarcas =
         widget.puedeMarcar && (marcas.llego || marcas.noLlego);
     final reportable = widget.puedeReportar && r.reportable(ahora);
+    final cancelable = widget.puedeCancelar && r.cancelable(ahora);
 
     return Opacity(
       opacity: terminado && !reportable ? 0.72 : 1,
@@ -370,6 +378,17 @@ class _TurnoState extends ConsumerState<_Turno> {
                   onPressed: () => abrirReportarDano(context, r),
                   icon: const Icon(Icons.report_outlined),
                   label: const Text('Reportar un daño'),
+                ),
+              ),
+            ],
+            if (cancelable) ...[
+              const SizedBox(height: Espacio.m),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => abrirCancelarReserva(context, r),
+                  icon: const Icon(Icons.event_busy_outlined),
+                  label: const Text('Cancelar la reserva'),
                 ),
               ),
             ],

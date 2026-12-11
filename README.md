@@ -1,5 +1,7 @@
 # Reservas
 
+[![CI](https://github.com/Jorgelopez04/Reservas-cancha/actions/workflows/ci.yml/badge.svg)](https://github.com/Jorgelopez04/Reservas-cancha/actions/workflows/ci.yml)
+
 Plataforma de reservas de escenarios deportivos con asistente de IA. Proyecto de portafolio que trabaja IA aplicada, concurrencia, arquitectura y nube.
 
 > En construcción. Fase actual: **1, reservas con concurrencia resuelta**.
@@ -52,10 +54,14 @@ Plataforma de reservas de escenarios deportivos con asistente de IA. Proyecto de
 
 ## Fases
 
-1. Reservas con concurrencia resuelta (sin reservas solapadas) y pruebas.
+1. Reservas con concurrencia resuelta (sin reservas solapadas) y pruebas. **Terminada:** API, app para los tres roles y CI.
 2. Asistente de IA (API de Claude con tool use y servidor MCP) y sus evaluaciones.
 3. Despliegue en AWS con pipeline, Terraform y seguridad.
 4. Monolito modular y microservicios.
+
+## Integración continua
+
+Cada PR hacia `main` corre en GitHub Actions (`.github/workflows/ci.yml`): formato, lint, compilación y pruebas unitarias y e2e de la API, y formato, análisis, pruebas y compilación web de la app. No usa secretos: las e2e levantan PostgreSQL en memoria (PGlite) con las migraciones. Las pruebas de concurrencia necesitan Supabase y se corren a mano con `npm run test:concurrencia`.
 
 ## Decisiones
 
