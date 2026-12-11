@@ -6,7 +6,7 @@ Una sola app para los tres roles; lo que se ve depende del rol de la cuenta. Cor
 |---|---|
 | Cliente | Inicio, Reservar, Boletos y Cuenta: ver la disponibilidad, reservar, pagar, cancelar y pagar deudas por daños |
 | Coordinador | Agenda (quién juega en cada cancha, marcar si llegó y reportar daños con fotos), Daños (sus reportes y lo que decidió el admin) y Cuenta |
-| Admin | Agenda, Sede (horario, canchas, precios, festivos y roles de los usuarios), Cobros (valorar daños, deudas con pago en efectivo y reembolsos) y Cuenta |
+| Admin | Agenda (además, cancelar una reserva que no ha empezado, con un motivo que el cliente ve y devolución total), Sede (horario, canchas, precios, festivos y roles de los usuarios), Cobros (valorar daños, deudas con pago en efectivo y reembolsos) y Cuenta |
 
 Si alguien abre una ruta que no es de su rol, la app lo lleva a su primera pantalla. Al cambiarle el rol a una cuenta, el cambio se ve la próxima vez que cargue su perfil.
 

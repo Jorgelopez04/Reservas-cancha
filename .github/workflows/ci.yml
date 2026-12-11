@@ -1,0 +1,83 @@
+# Corre en cada PR hacia main y en cada push a main: revisa el formato,
+# el análisis y las pruebas de la API y de la app. No usa secretos: las
+# pruebas e2e levantan PostgreSQL en memoria (PGlite) con las migraciones.
+# Las de concurrencia necesitan Supabase y se corren a mano.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api:
+    name: API (NestJS)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+
+      - run: npm ci
+
+      - name: Formato
+        run: npx prettier --check src test
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Compilar
+        run: npm run build
+
+      - name: Pruebas unitarias
+        run: npm test
+
+      - name: Pruebas e2e
+        run: npm run test:e2e
+
+  app:
+    name: App (Flutter)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.44.8
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+
+      - name: Formato
+        run: dart format --output=none --set-exit-if-changed lib test
+
+      - name: Análisis
+        run: dart analyze lib test
+
+      - name: Pruebas
+        run: flutter test
+
+      # El modo demo compila la app completa sin backend ni configuración.
+      - name: Compilar la web (modo demo)
+        run: flutter build web -t lib/main_demo.dart --no-wasm-dry-run

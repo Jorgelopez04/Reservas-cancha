@@ -46,6 +46,12 @@ abstract class ReservaAgenda with _$ReservaAgenda {
       (estado == EstadoReserva.asistio || estado == EstadoReserva.confirmada) &&
       !ahora.isBefore(fin) &&
       ahora.isBefore(fin.add(const Duration(hours: 24)));
+
+  /// El admin la puede cancelar mientras no haya empezado.
+  bool cancelable(DateTime ahora) =>
+      (estado == EstadoReserva.confirmada ||
+          estado == EstadoReserva.pendientePago) &&
+      ahora.isBefore(inicio);
 }
 
 @freezed

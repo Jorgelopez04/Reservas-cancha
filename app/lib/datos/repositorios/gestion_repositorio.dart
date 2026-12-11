@@ -21,6 +21,11 @@ class AgendaRepositorio {
         '/reservas/$reservaId/asistencia',
         cuerpo: {'asistio': asistio},
       );
+
+  /// Cancelación del admin: siempre con devolución total y con un motivo
+  /// que el cliente ve.
+  Future<void> cancelar(String reservaId, {required String motivo}) => _api
+      .post<Json>('/reservas/$reservaId/cancelar', cuerpo: {'motivo': motivo});
 }
 
 /// Una foto elegida para subir con un reporte.
