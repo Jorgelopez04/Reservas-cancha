@@ -1,50 +1,145 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/tema/movimiento.dart';
 import '../core/tema/tema.dart';
+import '../datos/modelos/modelos.dart';
+import '../estado/gestion.dart';
+
+/// Un destino de la barra: sus íconos, su nombre y la rama del router que
+/// abre.
+typedef Destino = ({
+  IconData icono,
+  IconData iconoActivo,
+  String nombre,
+  Rama rama,
+});
+
+/// Las ramas del router, en el orden en que están declaradas.
+enum Rama {
+  inicio('/inicio'),
+  reservar('/reservar'),
+  boletos('/reservas'),
+  cuenta('/cuenta'),
+  agenda('/agenda'),
+  danos('/danos'),
+  gestion('/gestion'),
+  cobros('/cobros');
+
+  const Rama(this.ruta);
+
+  final String ruta;
+}
+
+/// Lo que ve cada rol en la barra. El primero es su pantalla de inicio.
+List<Destino> destinosDe(Rol rol) => switch (rol) {
+  Rol.cliente => const [
+    (
+      icono: Icons.home_outlined,
+      iconoActivo: Icons.home_rounded,
+      nombre: 'Inicio',
+      rama: Rama.inicio,
+    ),
+    (
+      icono: Icons.sports_soccer_outlined,
+      iconoActivo: Icons.sports_soccer_rounded,
+      nombre: 'Reservar',
+      rama: Rama.reservar,
+    ),
+    (
+      icono: Icons.confirmation_num_outlined,
+      iconoActivo: Icons.confirmation_num_rounded,
+      nombre: 'Boletos',
+      rama: Rama.boletos,
+    ),
+    _cuenta,
+  ],
+  Rol.coordinador => const [
+    _agenda,
+    (
+      icono: Icons.report_outlined,
+      iconoActivo: Icons.report_rounded,
+      nombre: 'Daños',
+      rama: Rama.danos,
+    ),
+    _cuenta,
+  ],
+  Rol.admin => const [
+    _agenda,
+    (
+      icono: Icons.stadium_outlined,
+      iconoActivo: Icons.stadium_rounded,
+      nombre: 'Sede',
+      rama: Rama.gestion,
+    ),
+    (
+      icono: Icons.payments_outlined,
+      iconoActivo: Icons.payments_rounded,
+      nombre: 'Cobros',
+      rama: Rama.cobros,
+    ),
+    _cuenta,
+  ],
+};
+
+const Destino _agenda = (
+  icono: Icons.event_note_outlined,
+  iconoActivo: Icons.event_note_rounded,
+  nombre: 'Agenda',
+  rama: Rama.agenda,
+);
+
+const Destino _cuenta = (
+  icono: Icons.person_outline_rounded,
+  iconoActivo: Icons.person_rounded,
+  nombre: 'Cuenta',
+  rama: Rama.cuenta,
+);
 
 /// Marco de las pantallas principales: una barra fija abajo, también en
-/// pantallas anchas (ahí sus destinos se agrupan al centro). El indicador
-/// lima viaja al destino elegido.
-class Marco extends StatelessWidget {
+/// pantallas anchas (ahí sus destinos se agrupan al centro). Sus destinos
+/// cambian según el rol: el cliente reserva, el coordinador lleva la agenda
+/// y el admin gestiona la sede. El indicador lima viaja al destino elegido.
+class Marco extends ConsumerWidget {
   const Marco({super.key, required this.navegacion});
 
   final StatefulNavigationShell navegacion;
 
-  static const destinos = [
-    (Icons.home_outlined, Icons.home_rounded, 'Inicio'),
-    (Icons.sports_soccer_outlined, Icons.sports_soccer_rounded, 'Reservar'),
-    (
-      Icons.confirmation_num_outlined,
-      Icons.confirmation_num_rounded,
-      'Boletos',
-    ),
-    (Icons.person_outline_rounded, Icons.person_rounded, 'Cuenta'),
-  ];
-
-  void _ir(int i) {
-    HapticFeedback.selectionClick();
-    // Tocar la pestaña activa vuelve al inicio de su pila.
-    navegacion.goBranch(i, initialLocation: i == navegacion.currentIndex);
-  }
-
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final destinos = destinosDe(ref.watch(rolProvider));
+    final actual = destinos
+        .indexWhere((d) => d.rama.index == navegacion.currentIndex)
+        .clamp(0, destinos.length - 1);
     return Scaffold(
       body: navegacion,
       bottomNavigationBar: _BarraInferior(
-        actual: navegacion.currentIndex,
-        alElegir: _ir,
+        destinos: destinos,
+        actual: actual,
+        alElegir: (i) {
+          HapticFeedback.selectionClick();
+          final rama = destinos[i].rama.index;
+          // Tocar la pestaña activa vuelve al inicio de su pila.
+          navegacion.goBranch(
+            rama,
+            initialLocation: rama == navegacion.currentIndex,
+          );
+        },
       ),
     );
   }
 }
 
 class _BarraInferior extends StatelessWidget {
-  const _BarraInferior({required this.actual, required this.alElegir});
+  const _BarraInferior({
+    required this.destinos,
+    required this.actual,
+    required this.alElegir,
+  });
 
+  final List<Destino> destinos;
   final int actual;
   final ValueChanged<int> alElegir;
 
@@ -65,7 +160,7 @@ class _BarraInferior extends StatelessWidget {
                 height: 58,
                 child: LayoutBuilder(
                   builder: (context, medidas) {
-                    final ancho = medidas.maxWidth / Marco.destinos.length;
+                    final ancho = medidas.maxWidth / destinos.length;
                     return Stack(
                       children: [
                         AnimatedPositioned(
@@ -84,7 +179,7 @@ class _BarraInferior extends StatelessWidget {
                         ),
                         Row(
                           children: [
-                            for (final (i, d) in Marco.destinos.indexed)
+                            for (final (i, d) in destinos.indexed)
                               Expanded(
                                 child: _Destino(
                                   activo: i == actual,
@@ -163,13 +258,13 @@ class _Destino extends StatelessWidget {
   });
 
   final bool activo;
-  final (IconData, IconData, String) destino;
+  final Destino destino;
   final VoidCallback alTocar;
 
   @override
   Widget build(BuildContext context) {
     final p = context.paleta;
-    final (icono, iconoActivo, nombre) = destino;
+    final (:icono, :iconoActivo, :nombre, rama: _) = destino;
     final color = activo ? p.sobreAcento : p.tinta.withValues(alpha: 0.82);
     return Semantics(
       selected: activo,

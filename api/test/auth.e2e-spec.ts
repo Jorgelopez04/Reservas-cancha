@@ -243,6 +243,56 @@ describe('Autenticación y permisos (e2e)', () => {
       expect(yo.body.permisos).toContain('agenda:ver');
     });
 
+    it('el admin busca usuarios por nombre o correo, con su rol', async () => {
+      const admin = await crearUsuario('Admin', 'admin');
+      const marca = crypto.randomUUID().slice(0, 8);
+      const buscado = await crearUsuario(`Lucía ${marca}`);
+      await crearUsuario(`Otro ${marca}`, 'coordinador');
+
+      const porNombre = await http()
+        .get(`/api/usuarios?buscar=lucía ${marca}`)
+        .set('Authorization', `Bearer ${admin.token}`)
+        .expect(200);
+      expect(porNombre.body).toEqual([
+        {
+          id: buscado.id,
+          nombre: `Lucía ${marca}`,
+          rol: 'cliente',
+          correo: buscado.email,
+        },
+      ]);
+
+      const porCorreo = await http()
+        .get(`/api/usuarios?buscar=${buscado.email.slice(0, 12)}`)
+        .set('Authorization', `Bearer ${admin.token}`)
+        .expect(200);
+      expect(porCorreo.body.map((u: { id: string }) => u.id)).toEqual([
+        buscado.id,
+      ]);
+
+      const coordinadores = await http()
+        .get(`/api/usuarios?buscar=${marca}&rol=coordinador`)
+        .set('Authorization', `Bearer ${admin.token}`)
+        .expect(200);
+      expect(coordinadores.body).toHaveLength(1);
+      expect(coordinadores.body[0].nombre).toBe(`Otro ${marca}`);
+    });
+
+    it('la búsqueda toma % y _ como texto, y un cliente no puede buscar', async () => {
+      const admin = await crearUsuario('Admin', 'admin');
+      const cliente = await crearUsuario('Cliente');
+
+      await http()
+        .get('/api/usuarios?buscar=%25%25%25')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .expect(200)
+        .expect((r) => expect(r.body).toEqual([]));
+      await http()
+        .get('/api/usuarios?buscar=ana')
+        .set('Authorization', `Bearer ${cliente.token}`)
+        .expect(403);
+    });
+
     it('el admin no puede cambiar su propio rol', async () => {
       const admin = await crearUsuario('Admin', 'admin');
 

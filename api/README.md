@@ -76,7 +76,8 @@ Todos van con el prefijo `/api` y piden token, salvo `/health` y `/ready`. La do
 |---|---|---|
 | `GET /yo` | Cualquier usuario | Perfil (nombre, celular, fecha de nacimiento), rol y permisos |
 | `PATCH /yo` | Cualquier usuario | Editar nombre, celular y fecha de nacimiento (`null` borra) |
-| `PATCH /usuarios/:id/rol` | Admin | Asigna un rol |
+| `GET /usuarios?buscar=ana&rol=cliente` | Admin | Busca usuarios por nombre o correo (mínimo 2 letras) y por rol; máximo 30 |
+| `PATCH /usuarios/:id/rol` | Admin | Asigna un rol (no el propio) |
 | `GET /sede` | Todos | Nombre, dirección y horario |
 | `PATCH /sede` | Admin | Cambia los datos de la sede (409 si el horario deja reservas por fuera) |
 | `GET /recursos` | Todos | Canchas activas (`?tipo=futbol_5`; el admin puede pedir `?incluirInactivos=true`) |
@@ -111,7 +112,7 @@ Todos van con el prefijo `/api` y piden token, salvo `/health` y `/ready`. La do
 | `POST /danos/:id/valorar` | Admin | Pone el valor del daño: nace una deuda que vence en 72 horas |
 | `POST /danos/:id/descartar` | Admin | Descarta el reporte, sin deuda |
 | `GET /deudas/mias` | Cliente | Mis deudas con su total y estado (`pendiente`, `vencida`, `pagada`) |
-| `GET /deudas?estado=vencida` | Admin | Todas las deudas |
+| `GET /deudas?estado=vencida` | Admin | Todas las deudas, con el nombre del cliente |
 | `GET /deudas/:id` | La dueña, o el admin | Una deuda |
 | `POST /deudas/:id/pago-efectivo` | Admin | Registra que el cliente pagó el total en efectivo |
 | `GET /festivos?anio=2027` | Todos | Festivos del año |

@@ -16,12 +16,13 @@ import 'estado/tema_preferido.dart';
 ///     flutter run -d chrome -t lib/main_demo.dart
 ///
 /// Con `?entrar` en la dirección arranca sin sesión, en la pantalla de entrar.
+/// Con `?rol=coordinador` o `?rol=admin` entra con ese rol.
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('es_CO');
   final modoTema = await cargarModoTema();
   final sinSesion = Uri.base.queryParameters.containsKey('entrar');
-  final api = ApiDemo();
+  final api = ApiDemo(rol: Uri.base.queryParameters['rol'] ?? 'cliente');
   runApp(
     ProviderScope(
       overrides: [
@@ -47,6 +48,7 @@ Future<void> main() async {
             urlBase: 'https://demo.invalid/api',
             token: () => 'demo',
             dio: api.dio,
+            dioSubidas: api.dio,
           ),
         ),
         modoTemaInicialProvider.overrideWithValue(modoTema),

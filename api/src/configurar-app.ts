@@ -39,7 +39,8 @@ export function configurarApp(app: INestApplication): void {
       NODE_ENV: entorno.get('NODE_ENV', { infer: true }),
       CORS_ORIGENES: entorno.get('CORS_ORIGENES', { infer: true }),
     }),
-    methods: ['GET', 'POST', 'PATCH', 'DELETE'],
+    // PUT: la subida de fotos al almacén local (en producción va a Storage).
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
     allowedHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key'],
     maxAge: 600,
   });

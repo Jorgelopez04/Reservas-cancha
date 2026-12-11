@@ -1,6 +1,14 @@
 # App de Reservas (Flutter)
 
-App del cliente: entrar o crear cuenta, ver la disponibilidad, reservar, pagar, ver y cancelar boletos y pagar deudas por daños. Corre en web, Android e iOS. El panel del coordinador y del administrador llega en la siguiente versión.
+Una sola app para los tres roles; lo que se ve depende del rol de la cuenta. Corre en web, Android e iOS.
+
+| Rol | Pantallas |
+|---|---|
+| Cliente | Inicio, Reservar, Boletos y Cuenta: ver la disponibilidad, reservar, pagar, cancelar y pagar deudas por daños |
+| Coordinador | Agenda (quién juega en cada cancha, marcar si llegó y reportar daños con fotos), Daños (sus reportes y lo que decidió el admin) y Cuenta |
+| Admin | Agenda, Sede (horario, canchas, precios, festivos y roles de los usuarios), Cobros (valorar daños, deudas con pago en efectivo y reembolsos) y Cuenta |
+
+Si alguien abre una ruta que no es de su rol, la app lo lleva a su primera pantalla. Al cambiarle el rol a una cuenta, el cambio se ve la próxima vez que cargue su perfil.
 
 ## Configuración
 
@@ -36,7 +44,7 @@ Para revisar el diseño o mostrar el proyecto sin API ni cuenta:
 flutter run -d chrome --web-port 5001 -t lib/main_demo.dart
 ```
 
-Arranca con una sesión de muestra y una API falsa en memoria (`lib/demo/api_demo.dart`) con reservas, turnos y una deuda cuyas fechas se calculan a partir de hoy. Se puede reservar y pagar con el checkout de prueba. Con `?entrar` al final de la dirección (`http://localhost:5001/?entrar`) arranca en la pantalla de entrar; ahí el formulario no funciona porque no hay Supabase. Nada del modo demo entra en la app real: solo lo usa `main_demo.dart`.
+Arranca con una sesión de muestra y una API falsa en memoria (`lib/demo/api_demo.dart`) con reservas, turnos y una deuda cuyas fechas se calculan a partir de hoy. Se puede reservar y pagar con el checkout de prueba. Con `?entrar` al final de la dirección (`http://localhost:5001/?entrar`) arranca en la pantalla de entrar; ahí el formulario no funciona porque no hay Supabase. Con `?rol=coordinador` o `?rol=admin` (`http://localhost:5001/?rol=admin`) entra con ese rol y datos de muestra de agenda, daños, deudas, reembolsos, canchas, festivos y usuarios. Nada del modo demo entra en la app real: solo lo usa `main_demo.dart`.
 
 ## Pruebas y análisis
 
@@ -56,10 +64,10 @@ flutter test
 | `lib/core/` | Cliente HTTP, errores de la API, formato de fechas y pesos, tema y movimiento |
 | `lib/datos/` | Modelos (freezed) y repositorios, uno por recurso de la API |
 | `lib/estado/` | Providers de Riverpod y la lógica de selección de turnos |
-| `lib/rutas/` | Navegación con go_router; sin sesión, todo lleva a `/entrar` |
+| `lib/rutas/` | Navegación con go_router; sin sesión, todo lleva a `/entrar`, y cada rol solo llega a sus pantallas |
 | `lib/componentes/` | Piezas reutilizables: deportes y sus superficies, cancha dibujada, balón con física, botón de mantener, precio que rueda, boleto |
 | `lib/demo/` | La API falsa del modo demo |
-| `lib/pantallas/` | Entrar, inicio, reservar, boletos, cuenta y pago |
+| `lib/pantallas/` | Entrar, inicio, reservar, boletos, cuenta y pago; en `gestion/`, el panel del coordinador y del admin |
 
 ## Diseño
 

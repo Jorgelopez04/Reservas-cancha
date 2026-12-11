@@ -104,6 +104,8 @@ Plataforma de reservas de escenarios deportivos con asistente de IA. Proyecto de
 | Coordinador | Ver quién tiene la reserva de cada cancha, marcar asistencia y reportar daños con fotos |
 | Administrador | Gestionar la plataforma: canchas, tarifas, festivos y valor de los daños |
 
+Los tres roles usan la misma app y cada uno ve solo sus pantallas. Toda cuenta nueva es cliente; el primer administrador se asigna en la tabla `perfiles` de Supabase (columna `rol`) y desde ahí los demás roles se cambian en la app, en Sede → Usuarios y roles.
+
 ### Técnicas
 
 | Tema | Decisión | Motivo |
