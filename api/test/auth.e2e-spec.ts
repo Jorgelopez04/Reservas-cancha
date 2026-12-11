@@ -117,6 +117,91 @@ describe('Autenticación y permisos (e2e)', () => {
   });
 
   // -------------------------------------------------------------
+  describe('perfil propio', () => {
+    it('devuelve el celular y la fecha de nacimiento, vacíos al principio', async () => {
+      const { token } = await crearUsuario('Beto');
+
+      const respuesta = await http()
+        .get('/api/yo')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+
+      expect(respuesta.body).toMatchObject({
+        nombre: 'Beto',
+        telefono: null,
+        fechaNacimiento: null,
+      });
+    });
+
+    it('edita nombre, celular y fecha de nacimiento', async () => {
+      const { token } = await crearUsuario('Caro');
+
+      const respuesta = await http()
+        .patch('/api/yo')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          nombre: 'Carolina Ruiz',
+          telefono: '+57 310 555 0101',
+          fechaNacimiento: '1995-04-20',
+        })
+        .expect(200);
+
+      expect(respuesta.body).toMatchObject({
+        nombre: 'Carolina Ruiz',
+        telefono: '3105550101',
+        fechaNacimiento: '1995-04-20',
+        rol: 'cliente',
+      });
+      const leido = await http()
+        .get('/api/yo')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+      expect(leido.body.telefono).toBe('3105550101');
+    });
+
+    it('borra el celular con null', async () => {
+      const { token } = await crearUsuario('Dani');
+      await http()
+        .patch('/api/yo')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ telefono: '3001112233' })
+        .expect(200);
+
+      const respuesta = await http()
+        .patch('/api/yo')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ telefono: null })
+        .expect(200);
+
+      expect(respuesta.body.telefono).toBeNull();
+    });
+
+    it('rechaza un celular inválido con 400', async () => {
+      const { token } = await crearUsuario('Eva');
+
+      await http()
+        .patch('/api/yo')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ telefono: '12345' })
+        .expect(400);
+    });
+
+    it('no deja cambiar el rol por esta ruta', async () => {
+      const { token } = await crearUsuario('Fede');
+
+      await http()
+        .patch('/api/yo')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ rol: 'admin' })
+        .expect(400);
+    });
+
+    it('sin token responde 401', () => {
+      return http().patch('/api/yo').send({ nombre: 'Nadie' }).expect(401);
+    });
+  });
+
+  // -------------------------------------------------------------
   describe('permisos', () => {
     it('niega por defecto una ruta sin permiso declarado, incluso al admin', async () => {
       const { token } = await crearUsuario('Admin', 'admin');

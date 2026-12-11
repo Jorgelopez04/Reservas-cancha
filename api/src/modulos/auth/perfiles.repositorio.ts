@@ -11,6 +11,24 @@ const columnas = {
   rol: perfiles.rol,
 };
 
+const columnasDelPerfil = {
+  ...columnas,
+  telefono: perfiles.telefono,
+  fechaNacimiento: perfiles.fechaNacimiento,
+};
+
+/** El perfil completo, como lo ve su dueño. */
+export interface PerfilCompleto extends UsuarioAutenticado {
+  telefono: string | null;
+  fechaNacimiento: string | null;
+}
+
+export interface CambiosDePerfil {
+  nombre?: string;
+  telefono?: string | null;
+  fechaNacimiento?: string | null;
+}
+
 @Injectable()
 export class PerfilesRepositorio {
   constructor(@InjectDrizzle() private readonly db: BaseDeDatos) {}
@@ -20,6 +38,26 @@ export class PerfilesRepositorio {
       .select(columnas)
       .from(perfiles)
       .where(eq(perfiles.id, id));
+    return perfil ?? null;
+  }
+
+  async perfilCompleto(id: string): Promise<PerfilCompleto | null> {
+    const [perfil] = await this.db
+      .select(columnasDelPerfil)
+      .from(perfiles)
+      .where(eq(perfiles.id, id));
+    return perfil ?? null;
+  }
+
+  async actualizar(
+    id: string,
+    cambios: CambiosDePerfil,
+  ): Promise<PerfilCompleto | null> {
+    const [perfil] = await this.db
+      .update(perfiles)
+      .set(cambios)
+      .where(eq(perfiles.id, id))
+      .returning(columnasDelPerfil);
     return perfil ?? null;
   }
 

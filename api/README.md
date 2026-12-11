@@ -64,7 +64,7 @@ npx supabase db push --remote=<ref-de-reservas-test>
 ## Autenticación y permisos
 
 - Cada petición a `/api/*` debe traer `Authorization: Bearer <token de Supabase>`. La API verifica la firma con las claves públicas del proyecto (`/auth/v1/.well-known/jwks.json`), el emisor y la audiencia `authenticated`.
-- El rol se lee de `perfiles` en cada petición. `GET /api/yo` devuelve el usuario con su rol y sus permisos.
+- El rol se lee de `perfiles` en cada petición. `GET /api/yo` devuelve el usuario con sus datos, su rol y sus permisos; `PATCH /api/yo` le deja editar su nombre, su celular (colombiano, 10 dígitos; se guarda solo con los dígitos) y su fecha de nacimiento (mínimo 12 años). El rol no se cambia por ahí.
 - Los permisos de cada rol están en `src/modulos/permisos/permisos.ts`. Una ruta declara lo que pide con `@RequierePermiso(...)`, `@CualquierUsuario()` o `@Public()`; si no declara nada, responde 403.
 - Para dar el primer rol de administrador, ejecuta `supabase/scripts/asignar-admin.sql` en el SQL Editor de Supabase.
 
@@ -74,7 +74,8 @@ Todos van con el prefijo `/api` y piden token, salvo `/health` y `/ready`. La do
 
 | Método y ruta | Quién | Qué hace |
 |---|---|---|
-| `GET /yo` | Cualquier usuario | Perfil, rol y permisos |
+| `GET /yo` | Cualquier usuario | Perfil (nombre, celular, fecha de nacimiento), rol y permisos |
+| `PATCH /yo` | Cualquier usuario | Editar nombre, celular y fecha de nacimiento (`null` borra) |
 | `PATCH /usuarios/:id/rol` | Admin | Asigna un rol |
 | `GET /sede` | Todos | Nombre, dirección y horario |
 | `PATCH /sede` | Admin | Cambia los datos de la sede (409 si el horario deja reservas por fuera) |

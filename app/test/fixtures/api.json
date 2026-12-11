@@ -1,0 +1,526 @@
+{
+  "yo": {
+    "id": "9fe523d0-9725-4367-9773-35cfd5fec4c6",
+    "nombre": "Ana",
+    "rol": "cliente",
+    "permisos": [
+      "disponibilidad:ver",
+      "reservas:crear",
+      "reservas:ver_propias",
+      "reservas:cancelar_propias",
+      "pagos:pagar_propios",
+      "deudas:ver_propias"
+    ]
+  },
+  "sede": {
+    "id": "23d6046b-e525-4a64-8960-672920c3c3c4",
+    "nombre": "Sede Principal",
+    "direccion": "Por definir",
+    "zonaHoraria": "America/Bogota",
+    "horaApertura": "06:00",
+    "horaCierre": "23:00"
+  },
+  "tarifas": [
+    {
+      "codigo": "baloncesto",
+      "nombre": "Baloncesto",
+      "entreSemana": 60000,
+      "finDeSemanaFestivo": 75000
+    },
+    {
+      "codigo": "futbol_11",
+      "nombre": "Fútbol 11",
+      "entreSemana": 300000,
+      "finDeSemanaFestivo": 380000
+    },
+    {
+      "codigo": "futbol_5",
+      "nombre": "Fútbol 5",
+      "entreSemana": 100000,
+      "finDeSemanaFestivo": 130000
+    },
+    {
+      "codigo": "futbol_7",
+      "nombre": "Fútbol 7",
+      "entreSemana": 150000,
+      "finDeSemanaFestivo": 190000
+    },
+    {
+      "codigo": "tenis",
+      "nombre": "Tenis",
+      "entreSemana": 45000,
+      "finDeSemanaFestivo": 60000
+    },
+    {
+      "codigo": "voleibol",
+      "nombre": "Voleibol",
+      "entreSemana": 50000,
+      "finDeSemanaFestivo": 65000
+    }
+  ],
+  "alquileres": [
+    {
+      "codigo": "balon",
+      "nombre": "Balón",
+      "precio": 10000,
+      "activo": true
+    },
+    {
+      "codigo": "petos",
+      "nombre": "Juego de petos",
+      "precio": 5000,
+      "activo": true
+    }
+  ],
+  "disponibilidad": {
+    "fecha": "2027-03-13",
+    "tipo": {
+      "codigo": "futbol_5",
+      "nombre": "Fútbol 5"
+    },
+    "tipoDia": "fin_de_semana_festivo",
+    "precioHora": 130000,
+    "canchas": [
+      {
+        "id": "358bb7c4-7471-48ee-85a4-d20850f10649",
+        "nombre": "Fútbol 5 1",
+        "ubicacion": "",
+        "horas": [
+          {
+            "hora": "06:00",
+            "inicio": "2027-03-13T11:00:00.000Z",
+            "fin": "2027-03-13T12:00:00.000Z",
+            "estado": "libre"
+          },
+          {
+            "hora": "07:00",
+            "inicio": "2027-03-13T12:00:00.000Z",
+            "fin": "2027-03-13T13:00:00.000Z",
+            "estado": "libre"
+          },
+          {
+            "hora": "08:00",
+            "inicio": "2027-03-13T13:00:00.000Z",
+            "fin": "2027-03-13T14:00:00.000Z",
+            "estado": "libre"
+          },
+          {
+            "hora": "09:00",
+            "inicio": "2027-03-13T14:00:00.000Z",
+            "fin": "2027-03-13T15:00:00.000Z",
+            "estado": "libre"
+          },
+          {
+            "hora": "10:00",
+            "inicio": "2027-03-13T15:00:00.000Z",
+            "fin": "2027-03-13T16:00:00.000Z",
+            "estado": "libre"
+          },
+          {
+            "hora": "11:00",
+            "inicio": "2027-03-13T16:00:00.000Z",
+            "fin": "2027-03-13T17:00:00.000Z",
+            "estado": "libre"
+          },
+          {
+            "hora": "12:00",
+            "inicio": "2027-03-13T17:00:00.000Z",
+            "fin": "2027-03-13T18:00:00.000Z",
+            "estado": "libre"
+          },
+          {
+            "hora": "13:00",
+            "inicio": "2027-03-13T18:00:00.000Z",
+            "fin": "2027-03-13T19:00:00.000Z",
+            "estado": "libre"
+          },
+          {
+            "hora": "14:00",
+            "inicio": "2027-03-13T19:00:00.000Z",
+            "fin": "2027-03-13T20:00:00.000Z",
+            "estado": "libre"
+          },
+          {
+            "hora": "15:00",
+            "inicio": "2027-03-13T20:00:00.000Z",
+            "fin": "2027-03-13T21:00:00.000Z",
+            "estado": "libre"
+          },
+          {
+            "hora": "16:00",
+            "inicio": "2027-03-13T21:00:00.000Z",
+            "fin": "2027-03-13T22:00:00.000Z",
+            "estado": "libre"
+          },
+          {
+            "hora": "17:00",
+            "inicio": "2027-03-13T22:00:00.000Z",
+            "fin": "2027-03-13T23:00:00.000Z",
+            "estado": "libre"
+          },
+          {
+            "hora": "18:00",
+            "inicio": "2027-03-13T23:00:00.000Z",
+            "fin": "2027-03-14T00:00:00.000Z",
+            "estado": "libre"
+          },
+          {
+            "hora": "19:00",
+            "inicio": "2027-03-14T00:00:00.000Z",
+            "fin": "2027-03-14T01:00:00.000Z",
+            "estado": "libre"
+          },
+          {
+            "hora": "20:00",
+            "inicio": "2027-03-14T01:00:00.000Z",
+            "fin": "2027-03-14T02:00:00.000Z",
+            "estado": "libre"
+          },
+          {
+            "hora": "21:00",
+            "inicio": "2027-03-14T02:00:00.000Z",
+            "fin": "2027-03-14T03:00:00.000Z",
+            "estado": "libre"
+          },
+          {
+            "hora": "22:00",
+            "inicio": "2027-03-14T03:00:00.000Z",
+            "fin": "2027-03-14T04:00:00.000Z",
+            "estado": "libre"
+          }
+        ]
+      },
+      {
+        "id": "ff0d40bb-a06a-42fa-a2cb-3e176f175af5",
+        "nombre": "Fútbol 5 2",
+        "ubicacion": "",
+        "horas": [
+          {
+            "hora": "06:00",
+            "inicio": "2027-03-13T11:00:00.000Z",
+            "fin": "2027-03-13T12:00:00.000Z",
+            "estado": "libre"
+          },
+          {
+            "hora": "07:00",
+            "inicio": "2027-03-13T12:00:00.000Z",
+            "fin": "2027-03-13T13:00:00.000Z",
+            "estado": "libre"
+          },
+          {
+            "hora": "08:00",
+            "inicio": "2027-03-13T13:00:00.000Z",
+            "fin": "2027-03-13T14:00:00.000Z",
+            "estado": "libre"
+          },
+          {
+            "hora": "09:00",
+            "inicio": "2027-03-13T14:00:00.000Z",
+            "fin": "2027-03-13T15:00:00.000Z",
+            "estado": "libre"
+          },
+          {
+            "hora": "10:00",
+            "inicio": "2027-03-13T15:00:00.000Z",
+            "fin": "2027-03-13T16:00:00.000Z",
+            "estado": "libre"
+          },
+          {
+            "hora": "11:00",
+            "inicio": "2027-03-13T16:00:00.000Z",
+            "fin": "2027-03-13T17:00:00.000Z",
+            "estado": "libre"
+          },
+          {
+            "hora": "12:00",
+            "inicio": "2027-03-13T17:00:00.000Z",
+            "fin": "2027-03-13T18:00:00.000Z",
+            "estado": "libre"
+          },
+          {
+            "hora": "13:00",
+            "inicio": "2027-03-13T18:00:00.000Z",
+            "fin": "2027-03-13T19:00:00.000Z",
+            "estado": "libre"
+          },
+          {
+            "hora": "14:00",
+            "inicio": "2027-03-13T19:00:00.000Z",
+            "fin": "2027-03-13T20:00:00.000Z",
+            "estado": "libre"
+          },
+          {
+            "hora": "15:00",
+            "inicio": "2027-03-13T20:00:00.000Z",
+            "fin": "2027-03-13T21:00:00.000Z",
+            "estado": "libre"
+          },
+          {
+            "hora": "16:00",
+            "inicio": "2027-03-13T21:00:00.000Z",
+            "fin": "2027-03-13T22:00:00.000Z",
+            "estado": "libre"
+          },
+          {
+            "hora": "17:00",
+            "inicio": "2027-03-13T22:00:00.000Z",
+            "fin": "2027-03-13T23:00:00.000Z",
+            "estado": "libre"
+          },
+          {
+            "hora": "18:00",
+            "inicio": "2027-03-13T23:00:00.000Z",
+            "fin": "2027-03-14T00:00:00.000Z",
+            "estado": "libre"
+          },
+          {
+            "hora": "19:00",
+            "inicio": "2027-03-14T00:00:00.000Z",
+            "fin": "2027-03-14T01:00:00.000Z",
+            "estado": "libre"
+          },
+          {
+            "hora": "20:00",
+            "inicio": "2027-03-14T01:00:00.000Z",
+            "fin": "2027-03-14T02:00:00.000Z",
+            "estado": "libre"
+          },
+          {
+            "hora": "21:00",
+            "inicio": "2027-03-14T02:00:00.000Z",
+            "fin": "2027-03-14T03:00:00.000Z",
+            "estado": "libre"
+          },
+          {
+            "hora": "22:00",
+            "inicio": "2027-03-14T03:00:00.000Z",
+            "fin": "2027-03-14T04:00:00.000Z",
+            "estado": "libre"
+          }
+        ]
+      }
+    ]
+  },
+  "cotizacion": {
+    "recurso": {
+      "id": "358bb7c4-7471-48ee-85a4-d20850f10649",
+      "nombre": "Fútbol 5 1",
+      "tipo": {
+        "codigo": "futbol_5",
+        "nombre": "Fútbol 5"
+      }
+    },
+    "fecha": "2027-03-13",
+    "hora": "08:00",
+    "horas": 2,
+    "inicio": "2027-03-13T13:00:00.000Z",
+    "fin": "2027-03-13T15:00:00.000Z",
+    "tipoDia": "fin_de_semana_festivo",
+    "precioHora": 130000,
+    "disponible": true,
+    "precioRecurso": 260000,
+    "alquileres": [
+      {
+        "codigo": "balon",
+        "nombre": "Balón",
+        "cantidad": 1,
+        "precioUnitario": 10000,
+        "subtotal": 10000
+      }
+    ],
+    "precioAlquileres": 10000,
+    "precioTotal": 270000
+  },
+  "reservaCreada": {
+    "id": "012e2158-d669-4c10-bddd-26b63e24cc07",
+    "estado": "pendiente_pago",
+    "inicio": "2027-03-13T13:00:00.000Z",
+    "fin": "2027-03-13T15:00:00.000Z",
+    "precioRecurso": 260000,
+    "precioAlquileres": 10000,
+    "precioTotal": 270000,
+    "pagoVenceEn": "2027-03-13T11:00:00.000Z",
+    "canceladaEn": null,
+    "motivoCancelacion": null,
+    "creadoEn": "2026-12-10T00:04:59.712Z",
+    "recurso": {
+      "id": "358bb7c4-7471-48ee-85a4-d20850f10649",
+      "nombre": "Fútbol 5 1",
+      "tipo": {
+        "codigo": "futbol_5",
+        "nombre": "Fútbol 5"
+      }
+    },
+    "alquileres": [
+      {
+        "codigo": "balon",
+        "nombre": "Balón",
+        "cantidad": 1,
+        "precioUnitario": 10000
+      }
+    ],
+    "fecha": "2027-03-13",
+    "hora": "08:00",
+    "horas": 2
+  },
+  "errorRegla": {
+    "statusCode": 422,
+    "error": "Unprocessable Entity",
+    "message": "Las reservas empiezan en hora en punto",
+    "regla": "hora_en_punto"
+  },
+  "errorOcupado": {
+    "message": "No tienes permiso para esta acción",
+    "error": "Forbidden",
+    "statusCode": 403
+  },
+  "errorValidacion": {
+    "message": [
+      "recursoId: Invalid UUID",
+      "fecha: Invalid input: expected string, received undefined",
+      "hora: Invalid input: expected string, received undefined",
+      "horas: Invalid input: expected number, received undefined"
+    ],
+    "error": "Bad Request",
+    "statusCode": 400
+  },
+  "pagoIniciado": {
+    "pagoId": "19245648-43de-4611-8f3f-d86d8118e4e7",
+    "referencia": "R-91ae1c96-4e1c-443a-ad3c-014e226b65f5",
+    "monto": 270000,
+    "moneda": "COP",
+    "venceEn": "2027-03-13T11:00:00.000Z",
+    "pasarela": "simulada",
+    "urlCheckout": "simulada://checkout/R-91ae1c96-4e1c-443a-ad3c-014e226b65f5"
+  },
+  "verificar": {
+    "id": "19245648-43de-4611-8f3f-d86d8118e4e7",
+    "referencia": "R-91ae1c96-4e1c-443a-ad3c-014e226b65f5",
+    "monto": 270000,
+    "estado": "pendiente",
+    "requiereReembolso": false,
+    "motivoReembolso": null,
+    "reserva": {
+      "id": "012e2158-d669-4c10-bddd-26b63e24cc07",
+      "estado": "pendiente_pago"
+    }
+  },
+  "simular": {
+    "id": "19245648-43de-4611-8f3f-d86d8118e4e7",
+    "referencia": "R-91ae1c96-4e1c-443a-ad3c-014e226b65f5",
+    "monto": 270000,
+    "estado": "aprobado",
+    "requiereReembolso": false,
+    "motivoReembolso": null,
+    "reserva": {
+      "id": "012e2158-d669-4c10-bddd-26b63e24cc07",
+      "estado": "confirmada"
+    }
+  },
+  "reservasMias": [
+    {
+      "id": "012e2158-d669-4c10-bddd-26b63e24cc07",
+      "estado": "confirmada",
+      "inicio": "2027-03-13T13:00:00.000Z",
+      "fin": "2027-03-13T15:00:00.000Z",
+      "precioRecurso": 260000,
+      "precioAlquileres": 10000,
+      "precioTotal": 270000,
+      "pagoVenceEn": null,
+      "canceladaEn": null,
+      "motivoCancelacion": null,
+      "creadoEn": "2026-12-10T00:04:59.712Z",
+      "recurso": {
+        "id": "358bb7c4-7471-48ee-85a4-d20850f10649",
+        "nombre": "Fútbol 5 1",
+        "tipo": {
+          "codigo": "futbol_5",
+          "nombre": "Fútbol 5"
+        }
+      },
+      "alquileres": [
+        {
+          "codigo": "balon",
+          "nombre": "Balón",
+          "cantidad": 1,
+          "precioUnitario": 10000
+        }
+      ],
+      "fecha": "2027-03-13",
+      "hora": "08:00",
+      "horas": 2
+    }
+  ],
+  "cancelar": {
+    "id": "012e2158-d669-4c10-bddd-26b63e24cc07",
+    "estado": "cancelada",
+    "inicio": "2027-03-13T13:00:00.000Z",
+    "fin": "2027-03-13T15:00:00.000Z",
+    "precioRecurso": 260000,
+    "precioAlquileres": 10000,
+    "precioTotal": 270000,
+    "pagoVenceEn": null,
+    "canceladaEn": "2027-03-10T15:00:00.000Z",
+    "motivoCancelacion": null,
+    "creadoEn": "2026-12-10T00:04:59.712Z",
+    "recurso": {
+      "id": "358bb7c4-7471-48ee-85a4-d20850f10649",
+      "nombre": "Fútbol 5 1",
+      "tipo": {
+        "codigo": "futbol_5",
+        "nombre": "Fútbol 5"
+      }
+    },
+    "alquileres": [
+      {
+        "codigo": "balon",
+        "nombre": "Balón",
+        "cantidad": 1,
+        "precioUnitario": 10000
+      }
+    ],
+    "fecha": "2027-03-13",
+    "hora": "08:00",
+    "horas": 2,
+    "devolucion": {
+      "tipo": "total",
+      "monto": 270000
+    }
+  },
+  "deudasMias": [
+    {
+      "id": "7f9781af-aa49-4b6f-9986-dd078482512e",
+      "monto": 80000,
+      "multa": 0,
+      "venceEn": "2027-03-14T19:10:00.000Z",
+      "multaAplicadaEn": null,
+      "pagadaEn": null,
+      "creadoEn": "2026-12-10T00:05:00.150Z",
+      "reporte": {
+        "id": "55082c3b-1877-474a-afa9-575c0838f8c3",
+        "descripcion": "Red rota"
+      },
+      "reserva": {
+        "id": "3c6666c1-c47b-4a1c-aae0-9ad70bf227ea",
+        "inicio": "2027-03-11T18:00:00.000Z",
+        "recurso": "Fútbol 5 1"
+      },
+      "total": 80000,
+      "estado": "pendiente"
+    }
+  ],
+  "pagoDeuda": {
+    "pagoId": "eecb06ac-3947-46cb-bdf3-f77451d6a317",
+    "referencia": "M-c980b107-15ec-4594-8ffb-50ee0d485d85",
+    "monto": 80000,
+    "moneda": "COP",
+    "venceEn": "2027-03-11T19:40:00.000Z",
+    "pasarela": "simulada",
+    "urlCheckout": "simulada://checkout/M-c980b107-15ec-4594-8ffb-50ee0d485d85"
+  },
+  "sinToken": {
+    "message": "Falta el token de acceso",
+    "error": "Unauthorized",
+    "statusCode": 401
+  }
+}

@@ -53,8 +53,23 @@ export const esquemaEntorno = z
     WOMPI_CHECKOUT_URL: z
       .url({ protocol: /^https$/ })
       .default('https://checkout.wompi.co/p/'),
-    // A dónde vuelve el cliente al terminar de pagar (opcional).
+    // A dónde vuelve el cliente al terminar de pagar (opcional). Con la app
+    // web en desarrollo: http://localhost:5000/pago/resultado
     PAGOS_URL_RETORNO: z.url().optional(),
+
+    // Orígenes que pueden llamar a la API desde un navegador (la app web),
+    // separados por coma. En desarrollo también se acepta localhost en
+    // cualquier puerto.
+    CORS_ORIGENES: z
+      .string()
+      .optional()
+      .transform((valor) =>
+        (valor ?? '')
+          .split(',')
+          .map((origen) => origen.trim())
+          .filter(Boolean),
+      )
+      .pipe(z.array(z.url({ protocol: /^https?$/ }))),
 
     // Secret key de Supabase (Project Settings → API Keys → Secret keys).
     // La API la usa para guardar las fotos de daños en Storage. Sin ella, en
