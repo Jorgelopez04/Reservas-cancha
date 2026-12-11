@@ -87,6 +87,7 @@ export const perfiles = pgTable('perfiles', {
   id: uuid('id').primaryKey(),
   nombre: text('nombre').notNull().default(''),
   telefono: text('telefono'),
+  fechaNacimiento: date('fecha_nacimiento', { mode: 'string' }),
   rol: text('rol', { enum: ROLES }).notNull().default('cliente'),
   creadoEn: marcaDeTiempo('creado_en').notNull().defaultNow(),
 });

@@ -112,6 +112,19 @@ describe('esquemaEntorno', () => {
     });
   });
 
+  it('CORS_ORIGENES es una lista de URLs separadas por coma', () => {
+    expect(esquemaEntorno.parse(entornoValido).CORS_ORIGENES).toEqual([]);
+    expect(
+      esquemaEntorno.parse({
+        ...entornoValido,
+        CORS_ORIGENES: 'https://app.reservas.co, https://admin.reservas.co',
+      }).CORS_ORIGENES,
+    ).toEqual(['https://app.reservas.co', 'https://admin.reservas.co']);
+    expect(() =>
+      esquemaEntorno.parse({ ...entornoValido, CORS_ORIGENES: 'no-es-url' }),
+    ).toThrow();
+  });
+
   describe('correos (Resend)', () => {
     it('sin API key arranca en desarrollo, con el remitente de prueba de Resend', () => {
       const entorno = esquemaEntorno.parse(entornoValido);

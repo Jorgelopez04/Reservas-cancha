@@ -10,7 +10,7 @@ Plataforma de reservas de escenarios deportivos con asistente de IA. Proyecto de
 |---|---|
 | `api/` | Backend en NestJS 12 (TypeScript) |
 | `supabase/` | Configuración de Supabase y migraciones SQL |
-| `app/` | App multiplataforma en Flutter (pendiente) |
+| `app/` | App multiplataforma en Flutter. Cómo correrla: [`app/README.md`](app/README.md) |
 | `mcp/` | Servidor MCP del asistente (fase 2) |
 | `infra/` | Terraform para AWS (fase 3) |
 | `docs/` | Diagramas y capturas. Modelo de datos: [`docs/modelo-de-datos.md`](docs/modelo-de-datos.md) |
@@ -43,6 +43,12 @@ Plataforma de reservas de escenarios deportivos con asistente de IA. Proyecto de
    ```
 
    Documentación de la API en `http://localhost:3000/docs`.
+
+7. Arrancar la app (ver [`app/README.md`](app/README.md)):
+
+   ```bash
+   cd app && flutter run -d chrome --web-port 5000 --dart-define-from-file=config/dev.json
+   ```
 
 ## Fases
 
@@ -137,4 +143,9 @@ Plataforma de reservas de escenarios deportivos con asistente de IA. Proyecto de
 | Remitente | `onboarding@resend.dev` mientras no haya dominio propio; en desarrollo los correos se redirigen a la cuenta de Resend | Resend solo entrega a la cuenta sin dominio verificado. Con dominio, solo cambia `CORREO_REMITENTE` |
 | APIs externas | Nager.Date (festivos), Resend (correo), Wompi en modo pruebas (pagos) | |
 | Festivos | Se descargan de Nager.Date y se guardan en la base: al arrancar (año actual y siguiente, si faltan) y cada 1 de diciembre. Si Nager falla, 3 reintentos; si un año sigue faltando, la reserva responde 503 | Nunca se cobra un festivo como día entre semana. El admin puede agregar festivos locales, y la sincronización no los toca |
-| App | Flutter (web, Android e iOS) | |
+| App | Flutter (web, Android e iOS) con Riverpod, go_router, dio y modelos con freezed | Una sola base de código; el estado y la navegación quedan probables sin la interfaz |
+| Sesión en la app | `supabase_flutter` con la llave publicable; la app manda el token de acceso a la API en cada petición. La llave secreta nunca va en la app | La llave publicable solo permite lo que el RLS deja (nada, sin la API) |
+| CORS | En desarrollo, localhost en cualquier puerto; en producción, solo los orígenes de `CORS_ORIGENES` | La app web llama a la API desde otro origen sin abrirla a cualquier sitio |
+| Diseño de la app | Cada deporte con el color real de su cancha (grama, polvo de ladrillo, parqué, arena) y el verde lima como marca; tema claro y oscuro que sigue al sistema; líneas de cal que se trazan y un balón con física en tres momentos clave. Curvas propias, presión a 0,97, mantener presionado para reservar, pagar y cancelar, y respeto por "reducir movimiento" | Que se sienta propia y no una plantilla; las acciones que comprometen no se disparan por un toque accidental |
+| Selección de turnos | Un toque elige un turno y otro en la misma cancha extiende la selección (máximo 3 horas seguidas); mantener y arrastrar elige varias de una vez | Rápido en el teléfono sin pelear con el desplazamiento de la grilla |
+| Pago en la app | Con la pasarela simulada, un checkout de prueba dentro de la app; con Wompi, se abre su página y al volver `/pago/resultado` consulta el pago guardado | El mismo flujo sirve en desarrollo y con Wompi |

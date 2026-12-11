@@ -36,6 +36,27 @@ describe('App (e2e)', () => {
       .expect({ status: 'ok' });
   });
 
+  it('CORS: en desarrollo acepta la app web en localhost y rechaza otros orígenes', async () => {
+    const permitido = await request(app.getHttpServer())
+      .options('/api/reservas/mias')
+      .set('Origin', 'http://localhost:5000')
+      .set('Access-Control-Request-Method', 'GET')
+      .set('Access-Control-Request-Headers', 'authorization')
+      .expect(204);
+    expect(permitido.headers['access-control-allow-origin']).toBe(
+      'http://localhost:5000',
+    );
+    expect(permitido.headers['access-control-allow-headers']).toContain(
+      'Idempotency-Key',
+    );
+
+    const ajeno = await request(app.getHttpServer())
+      .options('/api/reservas/mias')
+      .set('Origin', 'https://otro-sitio.com')
+      .set('Access-Control-Request-Method', 'GET');
+    expect(ajeno.headers['access-control-allow-origin']).toBeUndefined();
+  });
+
   it('GET /docs-json publica el documento OpenAPI', async () => {
     const respuesta = await request(app.getHttpServer())
       .get('/docs-json')
