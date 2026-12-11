@@ -24,7 +24,11 @@ class PantallaCuenta extends ConsumerWidget {
     final estadoPerfil = ref.watch(perfilProvider);
     final perfil = estadoPerfil.value;
     final correo = ref.watch(sesionProvider).value?.user.email ?? '';
-    final deudas = ref.watch(misDeudasProvider).value ?? const <Deuda>[];
+    // Solo el cliente tiene deudas propias; los demás roles no las piden.
+    final esCliente = (perfil?.rol ?? Rol.cliente).esCliente;
+    final deudas = esCliente
+        ? ref.watch(misDeudasProvider).value ?? const <Deuda>[]
+        : const <Deuda>[];
     final inicial = (perfil?.nombre.isNotEmpty ?? false)
         ? perfil!.nombre.characters.first.toUpperCase()
         : '·';
@@ -89,20 +93,22 @@ class PantallaCuenta extends ConsumerWidget {
         ),
         _ => const Esqueleto(alto: 180, radio: 22),
       },
-      const SizedBox(height: Espacio.seccion),
-      Text('Deudas por daños', style: context.textos.headlineSmall),
-      const SizedBox(height: Espacio.m),
-      if (deudas.isEmpty)
-        Text(
-          'No tienes deudas. ¡Bien jugado!',
-          style: context.textos.bodyLarge!.copyWith(color: p.tintaSuave),
-        )
-      else
-        for (final d in deudas)
-          Padding(
-            padding: const EdgeInsets.only(bottom: Espacio.m),
-            child: _TarjetaDeuda(deuda: d),
-          ),
+      if (esCliente) ...[
+        const SizedBox(height: Espacio.seccion),
+        Text('Deudas por daños', style: context.textos.headlineSmall),
+        const SizedBox(height: Espacio.m),
+        if (deudas.isEmpty)
+          Text(
+            'No tienes deudas. ¡Bien jugado!',
+            style: context.textos.bodyLarge!.copyWith(color: p.tintaSuave),
+          )
+        else
+          for (final d in deudas)
+            Padding(
+              padding: const EdgeInsets.only(bottom: Espacio.m),
+              child: _TarjetaDeuda(deuda: d),
+            ),
+      ],
       const SizedBox(height: Espacio.seccion),
       Text('Apariencia', style: context.textos.headlineSmall),
       const SizedBox(height: Espacio.m),
@@ -118,7 +124,13 @@ class PantallaCuenta extends ConsumerWidget {
 
     return RefreshIndicator(
       color: p.acentoTinta,
-      onRefresh: () => ref.refresh(misDeudasProvider.future),
+      onRefresh: () async {
+        ref.invalidate(perfilProvider);
+        if (esCliente) {
+          ref.invalidate(misDeudasProvider);
+          await ref.read(misDeudasProvider.future);
+        }
+      },
       child: LayoutBuilder(
         builder: (context, caja) {
           final margen = Espacio.margen(caja.maxWidth);

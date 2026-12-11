@@ -1,7 +1,12 @@
 import 'package:dio/dio.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'dart:convert';
+import 'dart:typed_data';
+
 import '../core/formato.dart';
+
+part 'gestion_demo.dart';
 
 typedef Json = Map<String, dynamic>;
 
@@ -10,14 +15,55 @@ typedef Json = Map<String, dynamic>;
 /// Sirve para revisar el diseño y mostrar la app sin backend. Nada de esto
 /// llega a la app real (solo lo usa main_demo.dart).
 class ApiDemo extends Interceptor {
-  ApiDemo() {
+  /// [rol]: `cliente`, `coordinador` o `admin` (`?rol=` en la dirección).
+  ApiDemo({String rol = 'cliente'}) {
+    _perfil
+      ..['rol'] = rol
+      ..['nombre'] = switch (rol) {
+        'coordinador' => 'Laura Pérez',
+        'admin' => 'Diego Admin',
+        _ => 'Ana Gómez',
+      }
+      ..['permisos'] = _permisos[rol] ?? const <String>[];
     _sembrar();
+    _sembrarGestion();
   }
+
+  static const _permisos = {
+    'cliente': [
+      'disponibilidad:ver',
+      'reservas:crear',
+      'reservas:ver_propias',
+      'reservas:cancelar_propias',
+      'pagos:pagar_propios',
+      'deudas:ver_propias',
+    ],
+    'coordinador': [
+      'disponibilidad:ver',
+      'agenda:ver',
+      'asistencia:marcar',
+      'danos:reportar',
+    ],
+    'admin': [
+      'disponibilidad:ver',
+      'agenda:ver',
+      'recursos:gestionar',
+      'tarifas:gestionar',
+      'festivos:gestionar',
+      'danos:valorar',
+      'reservas:ver_todas',
+      'reservas:cancelar_todas',
+      'pagos:gestionar_reembolsos',
+      'deudas:ver_todas',
+      'deudas:registrar_pagos',
+      'usuarios:gestionar_roles',
+    ],
+  };
 
   late final Dio dio = Dio(BaseOptions(baseUrl: 'https://demo.invalid/api'))
     ..interceptors.add(this);
 
-  static const _tarifas = <String, (String, int, int)>{
+  final _tarifas = <String, (String, int, int)>{
     'futbol_5': ('Fútbol 5', 100000, 130000),
     'futbol_7': ('Fútbol 7', 150000, 190000),
     'futbol_11': ('Fútbol 11', 300000, 380000),
@@ -26,12 +72,12 @@ class ApiDemo extends Interceptor {
     'tenis': ('Tenis', 45000, 60000),
   };
 
-  static const _alquileres = {
-    'balon': ('Balón', 10000),
-    'petos': ('Juego de petos', 5000),
+  final _alquileres = <String, (String, int, bool)>{
+    'balon': ('Balón', 10000, true),
+    'petos': ('Juego de petos', 5000, true),
   };
 
-  static const _canchas = <String, List<(String, String)>>{
+  final _canchas = <String, List<(String, String)>>{
     'futbol_5': [
       ('Cancha 1', 'Cubierta'),
       ('Cancha 2', 'Cubierta'),
@@ -62,6 +108,21 @@ class ApiDemo extends Interceptor {
   final _deudas = <String, Json>{};
   final _pagos = <String, Json>{};
   var _contador = 0;
+
+  // Gestión (ver gestion_demo.dart).
+  final _listaCanchas = <Json>[];
+  final _danos = <String, Json>{};
+  final _festivos = <String, Json>{};
+  final _usuarios = <Json>[];
+  final _reembolsos = <Json>[];
+  final Json _sede = {
+    'id': 'sede-demo',
+    'nombre': 'Sede Principal',
+    'direccion': 'Calle 80 # 20-15 (dirección de muestra)',
+    'zonaHoraria': 'America/Bogota',
+    'horaApertura': '06:00',
+    'horaCierre': '23:00',
+  };
 
   String _id(String prefijo) => '$prefijo-${++_contador}';
 
@@ -116,6 +177,7 @@ class ApiDemo extends Interceptor {
       'estado': 'pendiente',
       'venceEn': ahora.add(const Duration(days: 3)).toIso8601String(),
       'pagadaEn': null,
+      'cliente': {'id': 'demo-ana', 'nombre': 'Ana Gómez'},
       'reporte': {'id': _id('reporte'), 'descripcion': 'Tablero del aro roto'},
       'reserva': {
         'id': jugada['id'],
@@ -136,6 +198,7 @@ class ApiDemo extends Interceptor {
     Map<String, int> alquileres = const {},
     DateTime? creadoEn,
     String? motivo,
+    Json? cliente,
   }) {
     final (nombreTipo, semana, finde) = _tarifas[tipo]!;
     final (nombreCancha, _) = _canchas[tipo]![cancha];
@@ -185,6 +248,8 @@ class ApiDemo extends Interceptor {
       'fecha': fechaIso(dia),
       'hora': '${hora.toString().padLeft(2, '0')}:00',
       'horas': horas,
+      // Reservas de otros clientes: salen en la agenda, no en "mis reservas".
+      '_cliente': ?cliente,
     };
     _reservas[id] = reserva;
     return reserva;
@@ -213,22 +278,12 @@ class ApiDemo extends Interceptor {
       ('GET', ['yo']) => _perfil,
       ('PATCH', ['yo']) => _perfil..addAll(cuerpo),
       ('GET', ['recursos']) => [
-        for (final MapEntry(:key, :value) in _canchas.entries)
-          for (final (i, (nombre, _)) in value.indexed)
-            {
-              'id': 'demo-$key-$i',
-              'nombre': nombre,
-              'tipo': {'codigo': key, 'nombre': _tarifas[key]!.$1},
-            },
+        for (final c in _listaCanchas)
+          if (c['activo'] == true ||
+              pedido.queryParameters['incluirInactivos'] == 'true')
+            c,
       ],
-      ('GET', ['sede']) => {
-        'id': 'sede-demo',
-        'nombre': 'Sede Principal',
-        'direccion': 'Calle 80 # 20-15 (dirección de muestra)',
-        'zonaHoraria': 'America/Bogota',
-        'horaApertura': '06:00',
-        'horaCierre': '23:00',
-      },
+      ('GET', ['sede']) => _sede,
       ('GET', ['tarifas']) => [
         for (final MapEntry(:key, :value) in _tarifas.entries)
           {
@@ -244,14 +299,17 @@ class ApiDemo extends Interceptor {
             'codigo': key,
             'nombre': value.$1,
             'precio': value.$2,
-            'activo': true,
+            'activo': value.$3,
           },
       ],
       ('GET', ['disponibilidad']) => _disponibilidad(
         pedido.queryParameters['fecha'] as String,
         pedido.queryParameters['tipo'] as String,
       ),
-      ('GET', ['reservas', 'mias']) => _reservas.values.toList(),
+      ('GET', ['reservas', 'mias']) => [
+        for (final r in _reservas.values)
+          if (r['_cliente'] == null) r,
+      ],
       ('GET', ['reservas', final id]) => _reservas[id],
       ('POST', ['reservas']) => _reservar(cuerpo),
       ('POST', ['reservas', final id, 'cancelar']) => _cancelar(id),
@@ -262,7 +320,7 @@ class ApiDemo extends Interceptor {
         cuerpo['resultado'] == 'aprobado',
       ),
       ('POST', ['pagos', final id, 'verificar']) => _pagos[id],
-      _ => null,
+      _ => _gestion(pedido, partes, cuerpo),
     };
     if (datos == null) {
       handler.reject(
@@ -298,11 +356,13 @@ class ApiDemo extends Interceptor {
       'tipoDia': _esFinde(dia) ? 'fin_de_semana_festivo' : 'entre_semana',
       'precioHora': _esFinde(dia) ? finde : semana,
       'canchas': [
-        for (final (i, (nombre, ubicacion)) in _canchas[tipo]!.indexed)
+        for (final c in _listaCanchas.where(
+          (c) => c['activo'] == true && (c['tipo'] as Json)['codigo'] == tipo,
+        ))
           {
-            'id': 'demo-$tipo-$i',
-            'nombre': nombre,
-            'ubicacion': ubicacion,
+            'id': c['id'],
+            'nombre': c['nombre'],
+            'ubicacion': c['ubicacion'],
             'horas': [
               for (var h = 6; h < 23; h++)
                 () {
@@ -315,12 +375,12 @@ class ApiDemo extends Interceptor {
                   final mia = reservadas.any((r) {
                     final desde = DateTime.parse(r['inicio'] as String);
                     final hasta = DateTime.parse(r['fin'] as String);
-                    return (r['recurso'] as Json)['id'] == 'demo-$tipo-$i' &&
+                    return (r['recurso'] as Json)['id'] == c['id'] &&
                         !inicio.isBefore(desde) &&
                         inicio.isBefore(hasta);
                   });
                   // Ocupación de muestra, siempre la misma para cada turno.
-                  final azar = Object.hash(fecha, tipo, i, h).abs() % 100;
+                  final azar = Object.hash(fecha, c['id'], h).abs() % 100;
                   final ocupado = mia || azar < (h >= 18 ? 55 : 25);
                   return {
                     'hora': '${h.toString().padLeft(2, '0')}:00',

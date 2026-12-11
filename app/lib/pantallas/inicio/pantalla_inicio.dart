@@ -51,7 +51,6 @@ class PantallaInicio extends ConsumerWidget {
               ((caja.maxWidth - anchoMaximo) / 2).clamp(0.0, 9999.0) + margen;
           final ancho = caja.maxWidth >= 900;
           final secciones = <Widget>[
-            if (perfil != null && !perfil.rol.esCliente) const _AvisoRol(),
             if (deudas.isNotEmpty) _AvisoDeuda(deudas: deudas),
             if (perfil != null && perfil.telefono == null)
               _CompletarPerfil(perfil: perfil),
@@ -965,34 +964,6 @@ class _AvisoDeuda extends StatelessWidget {
             Icon(Icons.chevron_right_rounded, color: color),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _AvisoRol extends StatelessWidget {
-  const _AvisoRol();
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.paleta;
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: p.superficie,
-        borderRadius: BorderRadius.circular(22),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.construction_rounded, color: p.tintaSuave),
-          const SizedBox(width: Espacio.m),
-          Expanded(
-            child: Text(
-              'El panel de coordinación y administración llega en la próxima versión de la app.',
-              style: context.textos.bodyMedium!.copyWith(color: p.tintaSuave),
-            ),
-          ),
-        ],
       ),
     );
   }

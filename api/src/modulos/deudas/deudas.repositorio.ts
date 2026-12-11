@@ -10,6 +10,7 @@ import type {
 import {
   deudas,
   pagos,
+  perfiles,
   recursos,
   reportesDano,
   reservas,
@@ -25,6 +26,8 @@ const columnasDeuda = {
   multaAplicadaEn: deudas.multaAplicadaEn,
   pagadaEn: deudas.pagadaEn,
   creadoEn: deudas.creadoEn,
+  // El nombre del cliente lo necesita el admin al cobrar en efectivo.
+  cliente: { id: perfiles.id, nombre: perfiles.nombre },
   reporte: { id: reportesDano.id, descripcion: reportesDano.descripcion },
   reserva: {
     id: reservas.id,
@@ -49,6 +52,7 @@ export class DeudasRepositorio {
     return this.db
       .select(columnasDeuda)
       .from(deudas)
+      .innerJoin(perfiles, eq(perfiles.id, deudas.clienteId))
       .innerJoin(reportesDano, eq(reportesDano.id, deudas.reporteDanoId))
       .innerJoin(reservas, eq(reservas.id, reportesDano.reservaId))
       .innerJoin(recursos, eq(recursos.id, reservas.recursoId))

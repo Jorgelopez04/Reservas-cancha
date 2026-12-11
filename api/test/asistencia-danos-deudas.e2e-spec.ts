@@ -598,6 +598,12 @@ describe('Asistencia, daños y deudas (e2e)', () => {
       expect(
         body.every((d: { estado: string }) => d.estado === 'pendiente'),
       ).toBe(true);
+      // El admin ve a quién cobrarle.
+      const deNico = body.find((d: { id: string }) => d.id === nico.deudaId);
+      expect(deNico.cliente).toEqual({
+        id: nico.id,
+        nombre: expect.any(String),
+      });
     });
   });
 });
