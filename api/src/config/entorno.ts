@@ -80,7 +80,8 @@ export const esquemaEntorno = z
       .regex(/^sb_secret_/, 'Debe ser una secret key (sb_secret_…)')
       .optional(),
     // Dirección pública de esta API: con el almacén local, las URLs firmadas
-    // de subida y descarga apuntan aquí.
+    // de subida y descarga apuntan aquí; el servidor MCP se anuncia en
+    // <API_URL_PUBLICA>/api/mcp.
     API_URL_PUBLICA: z.url({ protocol: /^https?$/ }).optional(),
 
     // Correos con Resend (resend.com → API Keys, permiso Sending access).

@@ -22,6 +22,6 @@ import { YoController } from './yo.controller.js';
         crearVerificadorSupabase(config.get('SUPABASE_URL', { infer: true })),
     },
   ],
-  exports: [AutenticacionGuard, PerfilesRepositorio],
+  exports: [AutenticacionGuard, PerfilesRepositorio, VERIFICADOR_TOKENS],
 })
 export class AuthModule {}

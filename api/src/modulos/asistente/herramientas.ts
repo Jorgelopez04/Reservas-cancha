@@ -12,7 +12,11 @@ import {
 } from '../../nucleo/disponibilidad/puertos.js';
 import { ReglaIncumplida } from '../../nucleo/dominio/errores.js';
 import type { RegistroDeNegocios } from '../../nucleo/dominio/registro-de-negocios.js';
-import { fechaLocal } from '../../nucleo/dominio/tiempo.js';
+import {
+  diaDeLaSemana,
+  fechaLocal,
+  horaLocal,
+} from '../../nucleo/dominio/tiempo.js';
 import { SedeService } from '../../nucleo/recursos/sede.service.js';
 import { ReservasService } from '../../nucleo/reservas/reservas.service.js';
 import { TarifasService } from '../../nucleo/tarifas/tarifas.service.js';
@@ -48,22 +52,35 @@ export type Propuesta =
       monto: number;
     };
 
-const fecha = z.iso.date();
+const fecha = z.iso.date().describe('Fecha AAAA-MM-DD');
 const hora = z
   .string()
-  .regex(/^([01]\d|2[0-3]):00$/, 'Usa horas en punto (HH:00)');
+  .regex(/^([01]\d|2[0-3]):00$/, 'Usa horas en punto (HH:00)')
+  .describe('Hora de inicio HH:00');
 
-const esquemas = {
+/**
+ * Argumentos de cada herramienta. Valida lo que pide el modelo (Claude o un
+ * cliente MCP) antes de ejecutar; el servidor MCP los publica como su
+ * esquema de entrada.
+ */
+export const ESQUEMAS_HERRAMIENTAS = {
   ver_sede: z.strictObject({}),
   consultar_disponibilidad: z.strictObject({
     fecha,
-    deporte: z.string().regex(/^[a-z0-9_]+$/),
+    deporte: z
+      .string()
+      .regex(/^[a-z0-9_]+$/)
+      .describe(
+        'Código del deporte, por ejemplo futbol_5, futbol_7, futbol_11, baloncesto, voleibol o tenis',
+      ),
   }),
   proponer_reserva: z.strictObject({
-    cancha_id: z.uuid(),
+    cancha_id: z
+      .uuid()
+      .describe('Id de la cancha, de consultar_disponibilidad'),
     fecha,
     hora,
-    horas: z.int().min(1).max(12),
+    horas: z.int().min(1).max(12).describe('Duración en horas'),
     alquileres: z
       .array(
         z.strictObject({
@@ -71,13 +88,24 @@ const esquemas = {
           cantidad: z.int().min(1).max(20),
         }),
       )
-      .max(10),
+      .max(10)
+      .describe('Implementos a alquilar; lista vacía si no pide'),
   }),
   mis_reservas: z.strictObject({}),
-  proponer_cancelacion: z.strictObject({ reserva_id: z.uuid() }),
+  proponer_cancelacion: z.strictObject({
+    reserva_id: z.uuid().describe('Id de la reserva, de mis_reservas'),
+  }),
 };
+const esquemas = ESQUEMAS_HERRAMIENTAS;
 
-type NombreHerramienta = keyof typeof esquemas;
+export type NombreHerramienta = keyof typeof ESQUEMAS_HERRAMIENTAS;
+
+/**
+ * Quién usa las herramientas: el chat de la app (las propuestas salen como
+ * tarjetas) o un cliente MCP (no hay tarjetas: el cliente confirma en la
+ * app).
+ */
+export type Canal = 'app' | 'mcp';
 
 /**
  * Las herramientas que ve el modelo. Todas consultan o proponen; ninguna
@@ -179,6 +207,22 @@ export const HERRAMIENTAS: Anthropic.Tool[] = [
   },
 ];
 
+const DIAS = [
+  'domingo',
+  'lunes',
+  'martes',
+  'miércoles',
+  'jueves',
+  'viernes',
+  'sábado',
+];
+
+/** Día, fecha y hora de la sede: el modelo los necesita para "mañana" o "el sábado". */
+export function momentoEnLaSede(ahora: Date, zona: string): string {
+  const fecha = fechaLocal(ahora, zona);
+  return `Hoy es ${DIAS[diaDeLaSemana(fecha)]} ${fecha}, son las ${horaLocal(ahora, zona)} en la sede`;
+}
+
 export interface ResultadoHerramienta {
   contenido: string;
   error: boolean;
@@ -208,6 +252,7 @@ export class EjecutorDeHerramientas {
     nombre: string,
     entrada: unknown,
     propuestas: Propuesta[],
+    canal: Canal = 'app',
   ): Promise<ResultadoHerramienta> {
     if (!(nombre in esquemas)) {
       return { contenido: `No existe la herramienta ${nombre}`, error: true };
@@ -226,6 +271,7 @@ export class EjecutorDeHerramientas {
         nombreValido,
         validacion.data,
         propuestas,
+        canal,
       );
       return { contenido: JSON.stringify(resultado), error: false };
     } catch (error) {
@@ -251,10 +297,11 @@ export class EjecutorDeHerramientas {
     nombre: NombreHerramienta,
     entrada: unknown,
     propuestas: Propuesta[],
+    canal: Canal,
   ): Promise<unknown> {
     switch (nombre) {
       case 'ver_sede':
-        return this.verSede(usuario);
+        return this.verSede(usuario, canal);
       case 'consultar_disponibilidad':
         return this.consultarDisponibilidad(
           entrada as z.infer<(typeof esquemas)['consultar_disponibilidad']>,
@@ -263,6 +310,7 @@ export class EjecutorDeHerramientas {
         return this.proponerReserva(
           entrada as z.infer<(typeof esquemas)['proponer_reserva']>,
           propuestas,
+          canal,
         );
       case 'mis_reservas':
         return this.misReservas(usuario);
@@ -272,11 +320,12 @@ export class EjecutorDeHerramientas {
           (entrada as z.infer<(typeof esquemas)['proponer_cancelacion']>)
             .reserva_id,
           propuestas,
+          canal,
         );
     }
   }
 
-  private async verSede(usuario: UsuarioAutenticado) {
+  private async verSede(usuario: UsuarioAutenticado, canal: Canal) {
     const sede = await this.sede.obtener();
     const ahora = this.reloj.ahora();
     const hoy = fechaLocal(ahora, sede.zonaHoraria);
@@ -293,6 +342,11 @@ export class EjecutorDeHerramientas {
       ...anios.map((anio) => this.festivos.listar(anio)),
     ]);
     return {
+      // En la app, la fecha va en cada mensaje del cliente; un cliente MCP
+      // la toma de aquí.
+      ...(canal === 'mcp' && {
+        ahora: momentoEnLaSede(ahora, sede.zonaHoraria),
+      }),
       sede: {
         nombre: sede.nombre,
         direccion: sede.direccion,
@@ -344,6 +398,7 @@ export class EjecutorDeHerramientas {
   private async proponerReserva(
     entrada: z.infer<(typeof esquemas)['proponer_reserva']>,
     propuestas: Propuesta[],
+    canal: Canal,
   ) {
     const cotizacion = await this.disponibilidad.cotizar({
       recursoId: entrada.cancha_id,
@@ -376,8 +431,16 @@ export class EjecutorDeHerramientas {
     };
     propuestas.push(propuesta);
     return {
-      mostrada: true,
-      nota: 'El cliente ve una tarjeta y debe tocar "Apartar" para reservar; luego paga dentro del plazo.',
+      mostrada: canal === 'app',
+      nota:
+        canal === 'app'
+          ? 'El cliente ve una tarjeta y debe tocar "Apartar" para reservar; luego paga dentro del plazo.'
+          : 'Nada quedó reservado. Para apartar este turno, el cliente lo elige en la pestaña Reservar de la app (o le pide la tarjeta al asistente de la app) y paga dentro del plazo.',
+      ...(canal === 'mcp' && {
+        canchaId: propuesta.recursoId,
+        deporte: propuesta.deporte,
+        alquileres: propuesta.alquileres,
+      }),
       cancha: propuesta.cancha,
       fecha: propuesta.fecha,
       hora: propuesta.hora,
@@ -421,6 +484,7 @@ export class EjecutorDeHerramientas {
     usuario: UsuarioAutenticado,
     reservaId: string,
     propuestas: Propuesta[],
+    canal: Canal,
   ) {
     const reserva = await this.reservas.obtener(usuario, reservaId);
     const ahora = this.reloj.ahora();
@@ -457,8 +521,15 @@ export class EjecutorDeHerramientas {
     };
     propuestas.push(propuesta);
     return {
-      mostrada: true,
-      nota: 'El cliente ve una tarjeta que lo lleva a su boleto, donde confirma la cancelación.',
+      mostrada: canal === 'app',
+      nota:
+        canal === 'app'
+          ? 'El cliente ve una tarjeta que lo lleva a su boleto, donde confirma la cancelación.'
+          : 'Nada quedó cancelado. El cliente confirma la cancelación desde el boleto de esa reserva en la app.',
+      reservaId: propuesta.reservaId,
+      cancha: propuesta.cancha,
+      fecha: propuesta.fecha,
+      hora: propuesta.hora,
       devolucion,
       monto: propuesta.monto,
     };
