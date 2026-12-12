@@ -1,7 +1,8 @@
 import { SchedulerRegistry } from '@nestjs/schedule';
 import type { APIGatewayProxyEventV2, Context } from 'aws-lambda';
 import { crearManejadorHttp, type ManejadorHttp } from '../src/lambda/http.js';
-import { esTarea, TAREAS } from '../src/lambda/tareas.js';
+import { esTarea, PROGRAMACION } from '../src/lambda/programacion.js';
+import { TAREAS } from '../src/lambda/tareas.js';
 import { type AppDePrueba, crearAppDePrueba } from './soporte/app-de-prueba.js';
 
 /**
@@ -154,14 +155,18 @@ describe('Puntos de entrada de AWS Lambda (e2e)', () => {
     it('cubre todas las tareas programadas de la app', () => {
       // Con TAREAS_PROGRAMADAS=on (como en las pruebas), @nestjs/schedule
       // registra cada @Interval y @Cron. Una tarea nueva debe agregarse a
-      // TAREAS para que corra en Lambda; el relay del outbox es la extra.
+      // PROGRAMACION (y a TAREAS) para que corra en Lambda; el relay del
+      // outbox es la extra.
       const registro = prueba.app.get(SchedulerRegistry);
       const programadas =
         registro.getIntervals().length + registro.getCronJobs().size;
-      expect(Object.keys(TAREAS)).toHaveLength(programadas + 1);
+      expect(Object.keys(PROGRAMACION)).toHaveLength(programadas + 1);
+      expect(Object.keys(TAREAS).sort()).toEqual(
+        Object.keys(PROGRAMACION).sort(),
+      );
     });
 
-    it('reconoce solo los nombres de TAREAS', () => {
+    it('reconoce solo los nombres de PROGRAMACION', () => {
       expect(esTarea('expirar-reservas')).toBe(true);
       expect(esTarea('toString')).toBe(false);
       expect(esTarea(undefined)).toBe(false);
@@ -170,7 +175,7 @@ describe('Puntos de entrada de AWS Lambda (e2e)', () => {
     it.each(Object.entries(TAREAS))(
       '%s corre sin errores',
       async (_, tarea) => {
-        await expect(tarea.ejecutar(prueba.app)).resolves.not.toThrow();
+        await expect(tarea(prueba.app)).resolves.not.toThrow();
       },
     );
 
@@ -206,12 +211,12 @@ describe('Puntos de entrada de AWS Lambda (e2e)', () => {
       prueba.correos.clear();
 
       expect(
-        await TAREAS['expirar-reservas'].ejecutar(prueba.app),
+        await TAREAS['expirar-reservas'](prueba.app),
       ).toBeGreaterThanOrEqual(1);
-      await TAREAS['encolar-recordatorios'].ejecutar(prueba.app);
-      expect(
-        await TAREAS['enviar-correos'].ejecutar(prueba.app),
-      ).toBeGreaterThanOrEqual(1);
+      await TAREAS['encolar-recordatorios'](prueba.app);
+      expect(await TAREAS['enviar-correos'](prueba.app)).toBeGreaterThanOrEqual(
+        1,
+      );
 
       const { rows } = await prueba.pg.query<{ estado: string }>(
         'select estado from reservas where id = $1',

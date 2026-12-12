@@ -1,0 +1,123 @@
+# Infraestructura en AWS (Terraform)
+
+La API corre en AWS Lambda y la app web en S3 + CloudFront. La base de datos, la autenticación y el almacenamiento de fotos siguen en Supabase. Todo va en `us-east-1`, la región de la base en Supabase, para que la API quede al lado de la base.
+
+```
+Navegador ──► CloudFront ──► S3 (app web, privado)
+    │
+    └──────► URL de la función ──► Lambda reservas-http ──► Supabase (PostgreSQL)
+                                          ▲
+EventBridge Scheduler (9 horarios) ──► Lambda reservas-tareas
+                                          │
+              SSM Parameter Store ◄───────┘ secretos, al arrancar en frío
+```
+
+| Archivo | Qué crea |
+|---|---|
+| `arranque/` | El bucket donde Terraform guarda su estado. Se aplica una sola vez. |
+| `api.tf` | Las funciones `reservas-http` y `reservas-tareas` (mismo paquete), la URL pública de la primera, su rol con permisos mínimos y sus logs (14 días). |
+| `tareas.tf` | Un horario de EventBridge Scheduler por tarea programada, en hora de Colombia. La lista sale de la API (`api/src/lambda/programacion.ts`). |
+| `secretos.tf` | Solo `API_URL_PUBLICA` en SSM. Los demás secretos los subes tú (ver abajo): Terraform nunca conoce sus valores. |
+| `web.tf` | El bucket privado de la app web y su distribución de CloudFront, que es lo único que puede leerlo. |
+| `presupuesto.tf` | Alerta por correo al 80 % de USD 1 al mes, y cuando AWS pronostica que el mes lo va a superar. |
+
+## Costo
+
+Pensado para costar USD 0 con el tráfico de un portafolio:
+
+- **Lambda**: dentro de lo que AWS da gratis cada mes (un millón de invocaciones). Las tareas suman unas 200 000 al mes.
+- **URL de la función** en vez de API Gateway: no cuesta nada aparte de Lambda. API Gateway cobraría al terminar el periodo gratuito.
+- **CloudFront, EventBridge Scheduler, SSM Parameter Store** (parámetros estándar, llave `aws/ssm`) y **los dos primeros presupuestos**: gratis en estos volúmenes.
+- **S3** (el estado y la app web, unos pocos MB) y **CloudWatch Logs** (14 días): centavos o nada.
+
+Las cuentas nuevas de AWS empiezan en el plan gratuito, con créditos, y se cierran solas a los 6 meses si no se pasan al plan pagado. En el plan pagado, lo de arriba sigue sin costo, y la alerta de presupuesto avisa si algo cambia.
+
+## Requisitos
+
+- Una cuenta de AWS. Al crearla: activa MFA en el usuario raíz y crea un usuario para el día a día en IAM Identity Center; el raíz no se usa para desplegar.
+- Terraform 1.10 o más nuevo y la CLI de AWS:
+
+```powershell
+winget install Hashicorp.Terraform
+```
+```powershell
+winget install Amazon.AWSCLI
+```
+
+- Iniciar sesión en la CLI con ese usuario:
+
+```powershell
+aws configure sso
+```
+```powershell
+aws sts get-caller-identity
+```
+
+## Primer despliegue
+
+1. **Bucket del estado** (una sola vez). Anota el nombre que imprime:
+
+```powershell
+terraform -chdir=infra/arranque init
+```
+```powershell
+terraform -chdir=infra/arranque apply
+```
+
+2. **Iniciar Terraform** con ese bucket:
+
+```powershell
+terraform -chdir=infra init -backend-config="bucket=reservas-tfstate-<cuenta>"
+```
+
+3. **Tu correo para las alertas**: copia `infra/terraform.tfvars.example` como `infra/terraform.tfvars` y pon tu correo. Ese archivo no se sube al repositorio. AWS te enviará un correo para confirmar la suscripción a las alertas.
+
+4. **Secretos**: copia `infra/secretos.env.example` como `infra/secretos.env`, llena los valores (los de producción, no los de desarrollo) y súbelos. El archivo no se sube al repositorio, y el script no imprime los valores ni los pasa en la línea de comandos. `-ExecutionPolicy Bypass` permite correr este script sin cambiar la política de Windows:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File infra/subir-secretos.ps1
+```
+
+5. **Empaquetar la API y desplegar**. Terraform muestra el plan y pide confirmación:
+
+```powershell
+npm --prefix api run empaquetar:lambda
+```
+```powershell
+terraform -chdir=infra apply
+```
+
+6. **Comprobar** que la API arrancó y llega a la base (debe responder `"status":"ok"`):
+
+```powershell
+curl.exe "$(terraform -chdir=infra output -raw api_url)/ready"
+```
+
+**Cambiar un secreto después**: vuelve a correr el script. Las funciones leen los secretos al arrancar en frío; para que lo tomen ya, cualquier cambio de configuración renueva sus instancias:
+
+```powershell
+aws lambda update-function-configuration --function-name reservas-http --description "Secretos actualizados"
+```
+
+## Publicar la app web
+
+El pipeline lo hará en cada cambio. A mano, desde `app/`, con un `config/prod.json` como `config/ejemplo.json` pero con `API_URL` igual a `terraform output -raw app_api_url`:
+
+```powershell
+flutter build web --release --dart-define-from-file=config/prod.json
+```
+```powershell
+aws s3 sync build/web "s3://$(terraform -chdir=../infra output -raw web_bucket)" --delete
+```
+```powershell
+aws cloudfront create-invalidation --distribution-id "$(terraform -chdir=../infra output -raw web_distribucion)" --paths "/*"
+```
+
+Si la app usa enlaces de Supabase Auth (confirmar correo, recuperar contraseña), agrega la dirección de `web_url` en Supabase, en Authentication > URL Configuration.
+
+## Seguridad
+
+- **Secretos** solo en SSM Parameter Store como `SecureString`, cifrados con la llave `aws/ssm`. No están en el repositorio, ni en el estado de Terraform, ni en la configuración visible de las funciones.
+- **Permisos mínimos**: las funciones solo escriben sus logs y leen los parámetros de `/reservas/prod`. Los horarios solo pueden invocar la función de tareas, y su rol solo lo pueden usar los horarios de esta cuenta.
+- **Buckets privados**, cifrados y solo por HTTPS. El de la app web solo lo lee CloudFront (Origin Access Control).
+- **Estado de Terraform** cifrado, versionado (90 días de historial) y con bloqueo, para que dos despliegues no se pisen.
