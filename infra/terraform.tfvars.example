@@ -1,0 +1,6 @@
+# Copia este archivo como terraform.tfvars (no se sube al repositorio).
+correo_alertas = "tu-correo@ejemplo.com"
+
+# Opcionales:
+# presupuesto_usd = 1
+# origenes_extra  = ["http://localhost:8080"]

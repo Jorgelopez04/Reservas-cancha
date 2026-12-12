@@ -1,0 +1,9 @@
+# Terraform: plugins, estado local y el zip del paquete.
+.terraform/
+*.tfstate
+*.tfstate.*
+.build/
+
+# Valores propios de cada quien: correo, secretos.
+terraform.tfvars
+secretos.env

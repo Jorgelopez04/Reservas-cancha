@@ -317,9 +317,9 @@ El ajuste: decirle que la app muestra el texto tal cual (sin asteriscos, negrita
 
 ## AWS Lambda
 
-En producción la API corre en AWS Lambda detrás de API Gateway (HTTP API). El mismo paquete tiene dos manejadores, en `src/lambda.ts`:
+En producción la API corre en AWS Lambda y se publica por la URL de la función (Function URL), que no cuesta nada aparte de Lambda. La infraestructura está en [`infra/`](../infra/README.md). El mismo paquete tiene dos manejadores, en `src/lambda.ts`:
 
-- **`dist/lambda.http`** atiende la API completa. `@codegenie/serverless-express`, el adaptador que recomienda la documentación de Nest, traduce cada evento de API Gateway (formato 2.0) en una petición para el Express de Nest. La app arranca una vez por instancia y se reutiliza mientras está caliente. Si el arranque falla, la siguiente invocación lo reintenta.
+- **`dist/lambda.http`** atiende la API completa. `@codegenie/serverless-express`, el adaptador que recomienda la documentación de Nest, traduce cada evento de la URL de la función (el mismo formato 2.0 de API Gateway HTTP API) en una petición para el Express de Nest. La app arranca una vez por instancia y se reutiliza mientras está caliente. Si el arranque falla, la siguiente invocación lo reintenta.
 - **`dist/lambda.tareas`** corre una tarea programada. En Lambda el proceso se congela entre invocaciones, así que los `@Interval` y `@Cron` de `@nestjs/schedule` no sirven. Con `TAREAS_PROGRAMADAS=off` no se registran, y EventBridge Scheduler invoca esta función con `{ "tarea": "<nombre>" }`:
 
 | Tarea | Frecuencia |
@@ -334,16 +334,19 @@ En producción la API corre en AWS Lambda detrás de API Gateway (HTTP API). El 
 | `purgar-idempotencia` | cada hora |
 | `sincronizar-festivos` | 1 de diciembre a las 3:00 |
 
-La lista vive en `src/lambda/tareas.ts`, con la expresión de EventBridge de cada una. Una prueba e2e falla si la app tiene un `@Interval` o `@Cron` que no está en la lista. Todas las tareas ya toleraban correr en varias instancias a la vez (`skip locked`, transacciones), así que una invocación que se cruce con otra no duplica nada.
+La frecuencia de cada tarea vive en `src/lambda/programacion.ts`, y lo que hace, en `src/lambda/tareas.ts`; el tipo obliga a que las dos listas coincidan. El empaquetado deja la programación en `.lambda/programacion.json`, y Terraform crea un horario por cada tarea de ese archivo. Una prueba e2e falla si la app tiene un `@Interval` o `@Cron` que no está en la lista. Todas las tareas ya toleraban correr en varias instancias a la vez (`skip locked`, transacciones), así que una invocación que se cruce con otra no duplica nada.
 
 Los correos dejan de salir al instante: el relay del outbox ya no revisa la cola de forma continua, sino que los envía en la siguiente pasada de `enviar-correos`, en menos de un minuto.
 
-`npm run empaquetar:lambda` compila y arma `.lambda/` con `dist` y las dependencias de producción, sin `.env` ni otros secretos. Quita lo que no se carga en ejecución: PGlite y TypeScript, que npm instala como dependencias "peer" de drizzle y Swagger, más los tipos y los mapas de código. Pesa unos 42 MB sin comprimir; el límite de Lambda es 250 MB. Al final importa el paquete en un proceso aparte para comprobar que no falta ninguna dependencia. Terraform lo comprime en un zip al desplegar.
+`npm run empaquetar:lambda` compila y arma `.lambda/` con `dist` y las dependencias de producción, sin `.env` ni otros secretos. Quita lo que no se carga en ejecución: PGlite y TypeScript, que npm instala como dependencias "peer" de drizzle y Swagger, más los tipos y los mapas de código. Pesa unos 46 MB sin comprimir; el límite de Lambda es 250 MB. Al final importa el paquete en un proceso aparte para comprobar que no falta ninguna dependencia. Terraform lo comprime en un zip al desplegar.
+
+**Secretos.** Con `SSM_RUTA_SECRETOS` (en AWS, `/reservas/prod`), antes de importar la app, la función carga como variables de entorno los parámetros de SSM Parameter Store que hay bajo esa ruta: `/reservas/prod/DATABASE_URL` se vuelve `DATABASE_URL`. Los `SecureString` llegan descifrados. Lo hace en `src/lambda/secretos.ts`, una vez por arranque en frío, y no pisa las variables que ya puso Terraform. Así los secretos no aparecen en la configuración de la función ni en el estado de Terraform.
 
 Variables propias de Lambda (las demás son las mismas de siempre):
 
 | Variable | En Lambda | Para qué |
 |---|---|---|
+| `SSM_RUTA_SECRETOS` | `/reservas/prod` | De dónde cargar los secretos al arrancar |
 | `TAREAS_PROGRAMADAS` | `off` | No registra los temporizadores de `@nestjs/schedule` |
 | `OUTBOX_RELAY` | `off` | El relay no revisa la cola por su cuenta; lo corre la tarea `enviar-correos` |
 | `FESTIVOS_SINCRONIZAR_AL_ARRANCAR` | `false` | No descarga festivos en cada arranque en frío |

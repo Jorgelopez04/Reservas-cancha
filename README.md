@@ -55,7 +55,7 @@ Plataforma de reservas de escenarios deportivos con asistente de IA. Proyecto de
 
 1. Reservas con concurrencia resuelta (sin reservas solapadas) y pruebas. **Terminada:** API, app para los tres roles y CI.
 2. Asistente de IA (API de Claude con tool use y servidor MCP) y sus evaluaciones. **Terminada:** el asistente está en la API y en la app del cliente, sus herramientas también se ofrecen por MCP y tiene una evaluación con 22 casos (`npm run eval` en `api/`).
-3. Despliegue en AWS con pipeline, Terraform y seguridad. **En curso:** la API ya puede correr en AWS Lambda, con un manejador HTTP y otro para las tareas programadas (`npm run empaquetar:lambda` en `api/`).
+3. Despliegue en AWS con pipeline, Terraform y seguridad. **En curso:** la API corre en AWS Lambda, con su URL pública y las tareas programadas en EventBridge, y la app web en S3 + CloudFront, todo con Terraform en [`infra/`](infra/README.md), con los secretos en SSM Parameter Store y pensado para costar USD 0.
 4. Monolito modular y microservicios.
 
 ## Integración continua

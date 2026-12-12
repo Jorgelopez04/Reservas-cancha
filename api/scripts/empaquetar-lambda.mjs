@@ -9,13 +9,21 @@
  *   npm run empaquetar:lambda
  */
 import { execFileSync } from 'node:child_process';
-import { cpSync, lstatSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import {
+  cpSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 /**
- * Corre dentro de .lambda/ e importa el paquete como lo haría Lambda. El
- * import recorre todo el grafo de módulos de la app, así que falla si falta
- * una dependencia. No arranca la app: al iniciar, el outbox consulta la base
+ * Corre dentro de .lambda/ e importa el paquete como lo haría Lambda.
+ * lambda/aplicacion.js recorre todo el grafo de módulos de la app, así que
+ * falla si falta una dependencia. No arranca la app: al iniciar, el outbox consulta la base
  * de datos, y eso se comprueba al desplegar (GET /ready).
  */
 const PRUEBA = `
@@ -24,6 +32,8 @@ const lambda = await import('./dist/lambda.js');
 assert.equal(typeof lambda.http, 'function');
 assert.equal(typeof lambda.tareas, 'function');
 await assert.rejects(lambda.tareas({ tarea: 'no-existe' }), /Tarea desconocida/);
+const aplicacion = await import('./dist/lambda/aplicacion.js');
+assert.equal(typeof aplicacion.arrancarHttp, 'function');
 console.log('El paquete carga completo y exporta los manejadores http y tareas.');
 `;
 
@@ -82,6 +92,15 @@ for (const dependencia of SOBRAN) {
   });
 }
 borrarArchivos(join(PAQUETE, 'node_modules'));
+
+// Terraform crea un horario de EventBridge por cada tarea de esta lista.
+const { PROGRAMACION } = await import(
+  pathToFileURL(join(PAQUETE, 'dist', 'lambda', 'programacion.js')).href
+);
+writeFileSync(
+  join(PAQUETE, 'programacion.json'),
+  `${JSON.stringify(PROGRAMACION, null, 2)}\n`,
+);
 
 console.log('Probando el paquete...');
 execFileSync(process.execPath, ['--input-type=module', '-e', PRUEBA], {
