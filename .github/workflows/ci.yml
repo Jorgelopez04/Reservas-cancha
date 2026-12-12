@@ -1,7 +1,9 @@
 # Corre en cada PR hacia main y en cada push a main: revisa el formato,
-# el análisis y las pruebas de la API y de la app. No usa secretos: las
-# pruebas e2e levantan PostgreSQL en memoria (PGlite) con las migraciones.
-# Las de concurrencia necesitan Supabase y se corren a mano.
+# el análisis y las pruebas de la API y de la app, el paquete de Lambda y
+# la infraestructura (Terraform y su escaneo de seguridad). No usa secretos
+# ni AWS: las pruebas e2e levantan PostgreSQL en memoria (PGlite) con las
+# migraciones. Las de concurrencia necesitan Supabase y se corren a mano.
+# El despliegue está en despliegue.yml.
 name: CI
 
 on:
@@ -37,7 +39,7 @@ jobs:
       - run: npm ci
 
       - name: Formato
-        run: npx prettier --check src test
+        run: npx prettier --check src test evals scripts
 
       - name: Lint
         run: npm run lint
@@ -50,6 +52,40 @@ jobs:
 
       - name: Pruebas e2e
         run: npm run test:e2e
+
+      # Arma el paquete de AWS Lambda y comprueba que carga completo.
+      - name: Paquete de Lambda
+        run: npm run empaquetar:lambda
+
+  infra:
+    name: Infraestructura (Terraform)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.17.3
+
+      - name: Formato
+        run: terraform fmt -check -recursive -diff
+
+      # Sin backend: valida el código sin entrar a AWS.
+      - name: Validar
+        run: |
+          for modulo in arranque .; do
+            terraform -chdir="$modulo" init -backend=false -input=false
+            terraform -chdir="$modulo" validate
+          done
+
+      # Controles de seguridad de la infraestructura. Las reglas omitidas, con
+      # su razón, están en infra/.checkov.yaml.
+      - name: Escaneo de seguridad (Checkov)
+        run: pipx run checkov==3.4.14 -d . --config-file .checkov.yaml
 
   app:
     name: App (Flutter)

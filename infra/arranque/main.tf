@@ -1,7 +1,8 @@
 # Se aplica una sola vez, a mano, antes que la infraestructura principal:
-# crea el bucket donde Terraform guarda su estado (infra/). Su propio estado
-# es local (terraform.tfstate en esta carpeta, fuera del repositorio) porque
-# solo administra este bucket.
+# crea el bucket donde Terraform guarda su estado (infra/) y los roles con
+# que GitHub Actions entra a AWS (github.tf). Su propio estado es local
+# (terraform.tfstate en esta carpeta, fuera del repositorio): el pipeline no
+# puede crear los roles con los que él mismo se autentica.
 
 terraform {
   required_version = ">= 1.10"
@@ -82,6 +83,10 @@ resource "aws_s3_bucket_lifecycle_configuration" "estado" {
 
     noncurrent_version_expiration {
       noncurrent_days = 90
+    }
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 1
     }
   }
 }

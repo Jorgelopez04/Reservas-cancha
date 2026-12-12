@@ -1,0 +1,160 @@
+# Despliegue en AWS con Terraform. Entra a AWS por OIDC, sin llaves
+# guardadas: los roles los crea infra/arranque.
+#
+# - En cada PR hacia main: terraform plan (solo lectura) en el resumen del job.
+# - En cada push a main: terraform apply, comprueba la API y publica la app web.
+#
+# Mientras el repositorio no tenga configuradas las variables de AWS (ver
+# infra/README.md, "Pipeline"), los jobs se saltan y el workflow queda en verde.
+name: Despliegue
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+# Un despliegue a la vez, y nunca se cancela a medias.
+concurrency:
+  group: despliegue-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-east-1
+  TF_VAR_correo_alertas: ${{ secrets.CORREO_ALERTAS }}
+
+jobs:
+  plan:
+    name: Plan de Terraform
+    # Los PR desde forks no reciben el token de OIDC.
+    if: >-
+      github.event_name == 'pull_request' && vars.AWS_ROL_PLAN != '' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+
+      # Terraform necesita el paquete para calcular el zip y los horarios.
+      - name: Paquete de Lambda
+        working-directory: api
+        run: |
+          npm ci
+          npm run empaquetar:lambda
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROL_PLAN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - name: terraform plan
+        working-directory: infra
+        run: |
+          terraform init -input=false -backend-config="bucket=${{ vars.TF_BUCKET_ESTADO }}"
+          # Sin bloqueo: el rol de plan es de solo lectura.
+          terraform plan -input=false -lock=false -no-color | tee plan.txt
+          {
+            echo '### Plan de Terraform'
+            echo '```'
+            sed -n '/^Terraform will perform/,$p;/^No changes/p' plan.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  desplegar:
+    name: Desplegar
+    if: github.event_name != 'pull_request' && vars.AWS_ROL_DESPLIEGUE != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # El rol de despliegue solo acepta tokens de este entorno, y el entorno
+    # solo admite la rama main (se configura en GitHub).
+    environment:
+      name: produccion
+      url: ${{ steps.salidas.outputs.web_url }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+
+      - name: Paquete de Lambda
+        working-directory: api
+        run: |
+          npm ci
+          npm run empaquetar:lambda
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROL_DESPLIEGUE }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - name: terraform apply
+        working-directory: infra
+        run: |
+          terraform init -input=false -backend-config="bucket=${{ vars.TF_BUCKET_ESTADO }}"
+          terraform apply -input=false -auto-approve
+
+      - name: Salidas de Terraform
+        id: salidas
+        working-directory: infra
+        run: |
+          for salida in api_url app_api_url web_url web_bucket web_distribucion; do
+            echo "$salida=$(terraform output -raw "$salida")" >> "$GITHUB_OUTPUT"
+          done
+
+      # Arranca la API recién desplegada y comprueba que llega a la base.
+      - name: Comprobar la API
+        run: >-
+          curl --fail --silent --show-error --retry 5 --retry-all-errors
+          --retry-delay 10 "${{ steps.salidas.outputs.api_url }}/ready"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.44.8
+          channel: stable
+          cache: true
+
+      # La llave publicable de Supabase es pública por diseño (va dentro de
+      # la app); aun así vive en las variables del repositorio, no en git.
+      - name: Compilar la app web
+        working-directory: app
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+          API_URL: ${{ steps.salidas.outputs.app_api_url }}
+        run: |
+          jq -n '{SUPABASE_URL: env.SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY: env.SUPABASE_PUBLISHABLE_KEY, API_URL: env.API_URL}' > config/prod.json
+          flutter pub get
+          flutter build web --release --dart-define-from-file=config/prod.json --no-wasm-dry-run
+
+      # Caché corta: los archivos de Flutter web no llevan hash en el nombre.
+      - name: Publicar la app web
+        working-directory: app
+        run: |
+          aws s3 sync build/web "s3://${{ steps.salidas.outputs.web_bucket }}" --delete \
+            --cache-control "public, max-age=300"
+          aws cloudfront create-invalidation \
+            --distribution-id "${{ steps.salidas.outputs.web_distribucion }}" --paths "/*"

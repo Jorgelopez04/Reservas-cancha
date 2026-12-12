@@ -1,0 +1,37 @@
+# Configuración de Checkov para infra/ (lo corre el CI en cada PR).
+#
+# Cada regla que se omite es una decisión, con su razón. La mayoría son
+# controles que cuestan dinero cada mes; este proyecto está pensado para
+# costar USD 0 con el tráfico de un portafolio. Si el proyecto creciera, son
+# los primeros candidatos a activar.
+framework:
+  - terraform
+compact: true
+quiet: true
+skip-check:
+  # --- Costo ---
+  - CKV_AWS_68 # WAF en CloudFront: desde USD 5 al mes. La API limita peticiones por su cuenta.
+  - CKV2_AWS_47 # Reglas de WAF contra Log4j: depende de WAF (y la API no es Java).
+  - CKV_AWS_117 # Lambda en una VPC: necesitaría un NAT (unos USD 32 al mes) para llegar a Supabase, Resend y Wompi.
+  - CKV_AWS_145 # S3 con llave KMS propia: USD 1 al mes por llave. Los buckets se cifran con SSE-S3.
+  - CKV_AWS_158 # Logs con llave KMS propia: ídem. CloudWatch ya cifra los logs con su llave.
+  - CKV_AWS_297 # EventBridge Scheduler con llave KMS propia: ídem.
+  - CKV_AWS_173 # Variables de entorno con llave KMS propia: ídem, y ahí no hay secretos (están en SSM).
+  - CKV_AWS_144 # Réplica de S3 en otra región: duplica el costo; el estado está versionado y la web se vuelve a compilar.
+  - CKV_AWS_18 # Logs de acceso de S3: almacenamiento extra sin uso en un portafolio.
+  - CKV_AWS_86 # Logs de acceso de CloudFront: ídem; las métricas de CloudFront bastan.
+  - CKV_AWS_338 # Logs por un año: se guardan 14 días para no pagar almacenamiento.
+  - CKV_AWS_50 # X-Ray: las tareas superarían su capa gratuita; las trazas van a NestJS Observe.
+  - CKV_AWS_310 # Origen de respaldo en CloudFront: un segundo bucket para una app estática.
+  # --- Diseño ---
+  - CKV_AWS_258 # URL de función sin IAM: la API es pública a propósito; cada ruta exige el token de Supabase.
+  - CKV_AWS_301 # Lambda invocable por cualquiera: solo por su URL (invoked_via_function_url), por lo mismo.
+  - CKV2_AWS_42 # Certificado propio en CloudFront: requiere un dominio; se usa el de cloudfront.net.
+  - CKV_AWS_174 # TLS 1.2 mínimo en CloudFront: con el certificado de cloudfront.net no se puede fijar; llega con el dominio propio.
+  - CKV_AWS_374 # Restricción geográfica: el portafolio debe verse desde cualquier país.
+  - CKV_AWS_115 # Límite de concurrencia reservada: las cuentas nuevas tienen 10 en total y no permiten reservar.
+  - CKV_AWS_116 # Cola de mensajes fallidos: la API responde en el momento y cada tarea se retoma en la siguiente pasada.
+  - CKV_AWS_272 # Firma de código: el paquete lo arma y despliega el mismo pipeline, con permisos acotados.
+  - CKV_AWS_21 # Versionado del bucket web: su contenido sale del repositorio en cada despliegue.
+  - CKV2_AWS_62 # Notificaciones de eventos de S3: ningún proceso reacciona a cambios en los buckets.
+  - CKV2_AWS_34 # Parámetro de SSM cifrado: API_URL_PUBLICA es la dirección pública de la API, no un secreto.
