@@ -93,7 +93,8 @@ execFileSync(process.execPath, ['--input-type=module', '-e', PRUEBA], {
     PATH: process.env.PATH,
     SYSTEMROOT: process.env.SYSTEMROOT,
     NODE_ENV: 'production',
-    DATABASE_URL: 'postgres://prueba:prueba@127.0.0.1:1/prueba',
+    // Sin usuario ni contraseña: la prueba nunca se conecta.
+    DATABASE_URL: 'postgres://127.0.0.1:1/prueba',
     SUPABASE_URL: 'https://prueba.supabase.co',
     SUPABASE_SECRET_KEY: 'sb_secret_prueba',
     RESEND_API_KEY: 're_prueba',

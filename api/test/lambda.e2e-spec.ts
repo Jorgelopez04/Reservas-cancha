@@ -167,11 +167,12 @@ describe('Puntos de entrada de AWS Lambda (e2e)', () => {
       expect(esTarea(undefined)).toBe(false);
     });
 
-    it('cada tarea corre sin errores', async () => {
-      for (const tarea of Object.values(TAREAS)) {
+    it.each(Object.entries(TAREAS))(
+      '%s corre sin errores',
+      async (_, tarea) => {
         await expect(tarea.ejecutar(prueba.app)).resolves.not.toThrow();
-      }
-    });
+      },
+    );
 
     it('expira las reservas vencidas y envía los recordatorios por correo', async () => {
       const olvido = await prueba.crearUsuario('Olvidó pagar');
