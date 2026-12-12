@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { ES_PUBLICA } from '../auth/decoradores.js';
-import type { PeticionConUsuario } from '../auth/usuario-autenticado.js';
+import { usuarioDelContexto } from '../auth/usuario-autenticado.js';
 import { CUALQUIER_USUARIO, PERMISOS_REQUERIDOS } from './decoradores.js';
 import { type Permiso, tienePermiso } from './permisos.js';
 
@@ -30,9 +30,7 @@ export class PermisosGuard implements CanActivate {
       return true;
     }
 
-    const usuario = contexto
-      .switchToHttp()
-      .getRequest<PeticionConUsuario>().usuario;
+    const usuario = usuarioDelContexto(contexto);
     if (!usuario) {
       throw new UnauthorizedException();
     }

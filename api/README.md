@@ -116,6 +116,7 @@ Todos van con el prefijo `/api` y piden token, salvo `/health` y `/ready`. La do
 | `GET /deudas/:id` | La dueña, o el admin | Una deuda |
 | `POST /deudas/:id/pago-efectivo` | Admin | Registra que el cliente pagó el total en efectivo |
 | `POST /asistente/mensajes` | Cliente | Un mensaje al asistente de IA (`texto`, y `conversacionId` para seguir una conversación). Devuelve la respuesta y las propuestas que el cliente puede confirmar |
+| `POST /mcp` | Cliente | Servidor MCP con las herramientas del asistente (ver [Servidor MCP](#servidor-mcp)) |
 | `GET /festivos?anio=2027` | Todos | Festivos del año |
 | `POST /festivos` | Admin | Agrega un festivo local |
 | `DELETE /festivos/:fecha` | Admin | Borra un festivo local (los oficiales no se borran) |
@@ -252,6 +253,40 @@ Si Claude Code te avisa que su propio `/login` está por vencer o venció, ejecu
 Para la API desplegada se usa una llave: créala en [platform.claude.com](https://platform.claude.com) (API Keys) y ponla en `ANTHROPIC_API_KEY`. Nunca va en la app ni en el repositorio.
 
 La migración `20261214120000_asistente.sql` crea las tablas del asistente. Aplícala con `npx supabase db push --remote`.
+
+### Servidor MCP
+
+Las mismas cinco herramientas se ofrecen por [MCP](https://modelcontextprotocol.io) en `/api/mcp` (HTTP), con `@nestjs/mcp`. Así un cliente MCP como Claude Code consulta la sede con IA en nombre de un cliente, y la IA la pone el plan de quien usa Claude Code: la API no llama a la API de Claude ni gasta créditos.
+
+- **Mismo código.** `HerramientasMcp` publica los esquemas Zod de `herramientas.ts` y llama al mismo `EjecutorDeHerramientas` que el chat de la app. Una herramienta nueva se agrega en un solo lugar.
+- **Solo lectura.** Todas llevan `readOnlyHint`. Como no hay tarjetas, `proponer_reserva` devuelve la cotización con su precio exacto y `proponer_cancelacion` lo que se devolvería; el cliente reserva o cancela en la app. `ver_sede` trae también la fecha y la hora de la sede, que en la app van en cada mensaje.
+- **Autenticación.** El token de acceso de Supabase en `Authorization: Bearer`. `VerificadorMcp` lo valida con el mismo verificador de la API, carga el perfil y entrega los permisos del rol como `scopes`. Sin token o con uno vencido responde 401 con `WWW-Authenticate`, que apunta a la metadata del recurso (`/.well-known/oauth-protected-resource/api/mcp`); un admin o un coordinador recibe 403 porque no tiene `asistente:usar`.
+- **Permisos.** La ruta HTTP es pública para los guards globales (el módulo MCP verifica el token), pero los guards corren otra vez en cada herramienta: `@RequierePermiso('asistente:usar')` sobre `HerramientasMcp` y la negación por defecto siguen valiendo.
+- **Sin estado.** El servidor no guarda sesiones entre peticiones y no escribe en la base.
+- **Pruebas.** `test/mcp.e2e-spec.ts` usa el cliente en memoria de `@nestjs/mcp/testing` y un cliente MCP real por HTTP contra la app escuchando en un puerto.
+
+#### Conectarlo a Claude Code
+
+1. Arranca la API (`npm run start:dev`).
+2. Saca un token de una cuenta de cliente con correo y contraseña, desde la raíz del repositorio. La URL y la llave publicable se leen de `app/config/dev.json`, y la cuenta se pide en una ventana (en "Usuario" va el correo) para que la contraseña no quede en el historial:
+
+   ```powershell
+   $cfg = Get-Content app\config\dev.json | ConvertFrom-Json
+   $cuenta = Get-Credential -Message 'Cuenta de cliente de la app'
+   $sesion = Invoke-RestMethod -Method Post -Uri "$($cfg.SUPABASE_URL)/auth/v1/token?grant_type=password" -Headers @{ apikey = $cfg.SUPABASE_PUBLISHABLE_KEY } -ContentType 'application/json' -Body (@{ email = $cuenta.UserName; password = $cuenta.GetNetworkCredential().Password } | ConvertTo-Json)
+   ```
+
+   Una cuenta que solo entra con Google no tiene contraseña: ponle una con "Olvidé mi contraseña" en la app.
+
+3. Agrega el servidor a Claude Code (queda en tu configuración local para esta carpeta, no en el repositorio). Si `claude` no está en el PATH, usa `& "$env:USERPROFILE\.local\bin\claude.exe"`:
+
+   ```powershell
+   claude mcp add --transport http reservas http://localhost:3000/api/mcp --header "Authorization: Bearer $($sesion.access_token)"
+   ```
+
+4. Abre una sesión nueva de Claude Code en la raíz del repositorio (en la app de escritorio, en modo Local, no en un worktree) y pregunta por ejemplo "¿qué canchas de fútbol 7 hay libres el sábado en la noche y cuánto cuestan?". Las canchas las crea el admin: si un deporte no tiene ninguna, la respuesta sale vacía.
+
+El token de Supabase vence en una hora. Para renovarlo, repite el paso 2 y vuelve a agregar el servidor después de `claude mcp remove reservas`.
 
 ## Estructura
 

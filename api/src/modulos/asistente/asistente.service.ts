@@ -11,7 +11,6 @@ import {
 import { ConfigService } from '@nestjs/config';
 import type { Entorno } from '../../config/entorno.js';
 import { RELOJ, type Reloj } from '../../nucleo/disponibilidad/puertos.js';
-import { fechaLocal, horaLocal } from '../../nucleo/dominio/tiempo.js';
 import { SedeService } from '../../nucleo/recursos/sede.service.js';
 import type { UsuarioAutenticado } from '../auth/usuario-autenticado.js';
 import {
@@ -22,6 +21,7 @@ import {
 import {
   EjecutorDeHerramientas,
   HERRAMIENTAS,
+  momentoEnLaSede,
   type Propuesta,
 } from './herramientas.js';
 import { MODELO_ASISTENTE, type ModeloAsistente } from './modelo.js';
@@ -37,16 +37,6 @@ export interface RespuestaAsistente {
   respuesta: string;
   propuestas: Propuesta[];
 }
-
-const DIAS = [
-  'domingo',
-  'lunes',
-  'martes',
-  'miércoles',
-  'jueves',
-  'viernes',
-  'sábado',
-];
 
 /**
  * Asistente de reservas para el cliente. Corre el bucle de herramientas de
@@ -102,7 +92,7 @@ export class AsistenteService {
       content: [
         {
           type: 'text',
-          text: `[${this.momento(ahora, sede.zonaHoraria)}]\n${pedido.texto}`,
+          text: `[${momentoEnLaSede(ahora, sede.zonaHoraria)}]\n${pedido.texto}`,
         },
       ],
     };
@@ -225,13 +215,5 @@ export class AsistenteService {
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
-  }
-
-  /** Día, fecha y hora de la sede: el modelo los necesita para "mañana" o "el sábado". */
-  private momento(ahora: Date, zona: string): string {
-    const fecha = fechaLocal(ahora, zona);
-    const [a, m, d] = fecha.split('-').map(Number);
-    const dia = DIAS[new Date(Date.UTC(a, m - 1, d)).getUTCDay()];
-    return `Hoy es ${dia} ${fecha}, son las ${horaLocal(ahora, zona)} en la sede`;
   }
 }

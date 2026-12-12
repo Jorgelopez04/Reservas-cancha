@@ -13,7 +13,6 @@ Plataforma de reservas de escenarios deportivos con asistente de IA. Proyecto de
 | `api/` | Backend en NestJS 12 (TypeScript) |
 | `supabase/` | Configuración de Supabase y migraciones SQL |
 | `app/` | App multiplataforma en Flutter. Cómo correrla: [`app/README.md`](app/README.md) |
-| `mcp/` | Servidor MCP del asistente (fase 2) |
 | `infra/` | Terraform para AWS (fase 3) |
 | `docs/` | Diagramas y capturas. Modelo de datos: [`docs/modelo-de-datos.md`](docs/modelo-de-datos.md) |
 
@@ -55,7 +54,7 @@ Plataforma de reservas de escenarios deportivos con asistente de IA. Proyecto de
 ## Fases
 
 1. Reservas con concurrencia resuelta (sin reservas solapadas) y pruebas. **Terminada:** API, app para los tres roles y CI.
-2. Asistente de IA (API de Claude con tool use y servidor MCP) y sus evaluaciones. **En curso:** el asistente ya está en la API y en la app del cliente; faltan el servidor MCP y las evaluaciones.
+2. Asistente de IA (API de Claude con tool use y servidor MCP) y sus evaluaciones. **En curso:** el asistente ya está en la API y en la app del cliente, y sus herramientas también se ofrecen por MCP; faltan las evaluaciones.
 3. Despliegue en AWS con pipeline, Terraform y seguridad.
 4. Monolito modular y microservicios.
 
@@ -149,6 +148,7 @@ Los tres roles usan la misma app y cada uno ve solo sus pantallas. Toda cuenta n
 | Deudas | Se pagan con el mismo checkout o en efectivo ante el admin. La multa la aplica una tarea en una sola sentencia idempotente. Un cobro que llega tarde o de una deuda ya pagada se reembolsa por la cola | Nadie paga dos veces, y quien empezó a pagar a tiempo no recibe multa |
 | Correos | `@nestjs/mail` con Resend, a través de un outbox transaccional (`@nestjs/outbox`): el mensaje se guarda en la misma transacción que el hecho, y el relay lo envía con reintentos. El handler lee los datos al enviar | Si Resend falla, la reserva o la cancelación funcionan igual y el correo sale después; si la transacción se revierte, no sale un correo falso; un recordatorio que ya no aplica no se envía |
 | Remitente | `onboarding@resend.dev` mientras no haya dominio propio; en desarrollo los correos se redirigen a la cuenta de Resend | Resend solo entrega a la cuenta sin dominio verificado. Con dominio, solo cambia `CORREO_REMITENTE` |
+| Servidor MCP | Dentro de la API (`@nestjs/mcp`), en `/api/mcp`, con las mismas herramientas y el mismo ejecutor que el asistente de la app. Se entra con el token de Supabase y solo el cliente tiene acceso | Claude Code u otro cliente MCP consulta la sede con IA sin otro servicio que desplegar, y las herramientas se mantienen en un solo lugar |
 | APIs externas | Nager.Date (festivos), Resend (correo), Wompi en modo pruebas (pagos) | |
 | Festivos | Se descargan de Nager.Date y se guardan en la base: al arrancar (año actual y siguiente, si faltan) y cada 1 de diciembre. Si Nager falla, 3 reintentos; si un año sigue faltando, la reserva responde 503 | Nunca se cobra un festivo como día entre semana. El admin puede agregar festivos locales, y la sincronización no los toca |
 | App | Flutter (web, Android e iOS) con Riverpod, go_router, dio y modelos con freezed | Una sola base de código; el estado y la navegación quedan probables sin la interfaz |

@@ -9,7 +9,10 @@ import { Reflector } from '@nestjs/core';
 import type { Response } from 'express';
 import { ES_PUBLICA } from './decoradores.js';
 import { PerfilesRepositorio } from './perfiles.repositorio.js';
-import type { PeticionConUsuario } from './usuario-autenticado.js';
+import {
+  type PeticionConUsuario,
+  usuarioDelContexto,
+} from './usuario-autenticado.js';
 import {
   VERIFICADOR_TOKENS,
   type VerificadorTokens,
@@ -35,6 +38,14 @@ export class AutenticacionGuard implements CanActivate {
       contexto.getClass(),
     ]);
     if (esPublica) {
+      return true;
+    }
+
+    // Una llamada MCP ya pasó por el verificador de tokens del servidor MCP.
+    if (contexto.getType<string>() === 'mcp') {
+      if (!usuarioDelContexto(contexto)) {
+        throw new UnauthorizedException('Falta el token de acceso');
+      }
       return true;
     }
 
