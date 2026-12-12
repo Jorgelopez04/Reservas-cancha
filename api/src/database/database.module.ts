@@ -16,8 +16,8 @@ const logger = new Logger('DatabaseModule');
     DrizzleModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService<Entorno, true>) => {
-        const rutaCertificado = config.get('DATABASE_CA_CERT', { infer: true });
-        if (!rutaCertificado) {
+        const certificado = config.get('DATABASE_CA_CERT', { infer: true });
+        if (!certificado) {
           logger.warn(
             'DATABASE_CA_CERT no está definida: la conexión usa TLS sin verificar el certificado del servidor.',
           );
@@ -27,9 +27,9 @@ const logger = new Logger('DatabaseModule');
           drizzle,
           connection: {
             connectionString: config.get('DATABASE_URL', { infer: true }),
-            max: 10,
-            ssl: rutaCertificado
-              ? { ca: readFileSync(rutaCertificado, 'utf8') }
+            max: config.get('DATABASE_POOL_MAX', { infer: true }),
+            ssl: certificado
+              ? { ca: leerCertificado(certificado) }
               : { rejectUnauthorized: false },
           },
         };
@@ -38,3 +38,10 @@ const logger = new Logger('DatabaseModule');
   ],
 })
 export class DatabaseModule {}
+
+/** El PEM tal cual, o el contenido del archivo si el valor es una ruta. */
+export function leerCertificado(valor: string): string {
+  return valor.trimStart().startsWith('-----BEGIN')
+    ? valor
+    : readFileSync(valor, 'utf8');
+}
