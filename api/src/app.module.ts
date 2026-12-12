@@ -19,6 +19,7 @@ import { HealthModule } from './health/health.module.js';
 import { AutenticacionGuard } from './modulos/auth/autenticacion.guard.js';
 import { AuthModule } from './modulos/auth/auth.module.js';
 import type { PeticionConUsuario } from './modulos/auth/usuario-autenticado.js';
+import { AsistenteModule } from './modulos/asistente/asistente.module.js';
 import { DeudasModule } from './modulos/deudas/deudas.module.js';
 import { FestivosModule } from './modulos/festivos/festivos.module.js';
 import { NotificacionesModule } from './modulos/notificaciones/notificaciones.module.js';
@@ -113,6 +114,7 @@ import { AsistenciaModule } from './nucleo/asistencia/asistencia.module.js';
     UsuariosModule,
     PagosModule,
     DeudasModule,
+    AsistenteModule,
     NotificacionesModule,
     FestivosModule,
   ],

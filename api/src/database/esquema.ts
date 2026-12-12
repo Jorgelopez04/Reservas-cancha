@@ -15,6 +15,7 @@ import {
   index,
   integer,
   json,
+  jsonb,
   pgTable,
   primaryKey,
   text,
@@ -289,4 +290,50 @@ export const idempotencyKeys = pgTable(
     expiresAt: bigint('expires_at', { mode: 'number' }).notNull(),
   },
   (tabla) => [index('idempotency_keys_expires_at_idx').on(tabla.expiresAt)],
+);
+
+/**
+ * Conversaciones del asistente de IA. Cada mensaje guarda los bloques de
+ * contenido tal como los usa la API de Claude, para reenviarlos sin cambios.
+ */
+export const asistenteConversaciones = pgTable(
+  'asistente_conversaciones',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    usuarioId: uuid('usuario_id')
+      .notNull()
+      .references(() => perfiles.id, { onDelete: 'cascade' }),
+    creadoEn: marcaDeTiempo('creado_en').notNull().defaultNow(),
+    actualizadoEn: marcaDeTiempo('actualizado_en').notNull().defaultNow(),
+  },
+  (tabla) => [
+    index('asistente_conversaciones_usuario_idx').on(
+      tabla.usuarioId,
+      tabla.actualizadoEn,
+    ),
+  ],
+);
+
+export const asistenteMensajes = pgTable(
+  'asistente_mensajes',
+  {
+    id: bigint('id', { mode: 'number' })
+      .primaryKey()
+      .generatedAlwaysAsIdentity(),
+    conversacionId: uuid('conversacion_id')
+      .notNull()
+      .references(() => asistenteConversaciones.id, { onDelete: 'cascade' }),
+    rol: text('rol', { enum: ['user', 'assistant'] }).notNull(),
+    contenido: jsonb('contenido').$type<unknown[]>().notNull(),
+    escritoPorUsuario: boolean('escrito_por_usuario').notNull().default(false),
+    tokensEntrada: integer('tokens_entrada'),
+    tokensSalida: integer('tokens_salida'),
+    creadoEn: marcaDeTiempo('creado_en').notNull().defaultNow(),
+  },
+  (tabla) => [
+    index('asistente_mensajes_conversacion_idx').on(
+      tabla.conversacionId,
+      tabla.id,
+    ),
+  ],
 );

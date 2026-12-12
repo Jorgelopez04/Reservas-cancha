@@ -24,6 +24,7 @@ void main() {
       expect(destinosDe(Rol.cliente).map((d) => d.rama), [
         Rama.inicio,
         Rama.reservar,
+        Rama.asistente,
         Rama.boletos,
         Rama.cuenta,
       ]);
@@ -45,6 +46,10 @@ void main() {
         expect(
           destinosDe(rol).map((d) => d.rama),
           isNot(contains(Rama.reservar)),
+        );
+        expect(
+          destinosDe(rol).map((d) => d.rama),
+          isNot(contains(Rama.asistente)),
         );
       }
     });

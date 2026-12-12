@@ -25,6 +25,12 @@ describe('Catálogo de permisos', () => {
     expect(tienePermiso('admin', 'reservas:crear')).toBe(false);
   });
 
+  it('solo el cliente usa el asistente de IA', () => {
+    expect(tienePermiso('cliente', 'asistente:usar')).toBe(true);
+    expect(tienePermiso('coordinador', 'asistente:usar')).toBe(false);
+    expect(tienePermiso('admin', 'asistente:usar')).toBe(false);
+  });
+
   it('todo rol tiene permisos y todo permiso pertenece a algún rol', () => {
     const asignados = new Set(ROLES.flatMap((rol) => PERMISOS_POR_ROL[rol]));
 

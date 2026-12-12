@@ -12,6 +12,7 @@ import '../pantallas/gestion/sede_canchas.dart';
 import '../pantallas/gestion/sede_festivos.dart';
 import '../pantallas/gestion/sede_precios.dart';
 import '../pantallas/gestion/sede_usuarios.dart';
+import '../pantallas/asistente/pantalla_asistente.dart';
 import '../pantallas/cuenta/pantalla_cuenta.dart';
 import '../pantallas/entrar/pantalla_entrar.dart';
 import '../pantallas/inicio/pantalla_inicio.dart';
@@ -180,6 +181,15 @@ final routerProvider = Provider<GoRouter>((ref) {
                         PantallaDetalleDano(id: estado.pathParameters['id']!),
                   ),
                 ],
+              ),
+            ],
+          ),
+          // Cliente: el asistente de IA.
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/asistente',
+                builder: (context, estado) => const PantallaAsistente(),
               ),
             ],
           ),

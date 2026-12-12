@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import '../core/formato.dart';
 
+part 'asistente_demo.dart';
 part 'gestion_demo.dart';
 
 typedef Json = Map<String, dynamic>;
@@ -274,6 +275,10 @@ class ApiDemo extends Interceptor {
     final cuerpo = (pedido.data is Map ? pedido.data as Map : const {})
         .cast<String, dynamic>();
     final partes = ruta.split('/').where((p) => p.isNotEmpty).toList();
+    // El asistente tarda un poco más, como el real.
+    if (partes.firstOrNull == 'asistente') {
+      await Future<void>.delayed(const Duration(milliseconds: 900));
+    }
     final Object? datos = switch ((pedido.method, partes)) {
       ('GET', ['yo']) => _perfil,
       ('PATCH', ['yo']) => _perfil..addAll(cuerpo),
@@ -323,6 +328,7 @@ class ApiDemo extends Interceptor {
         cuerpo['resultado'] == 'aprobado',
       ),
       ('POST', ['pagos', final id, 'verificar']) => _pagos[id],
+      ('POST', ['asistente', 'mensajes']) => _asistente(cuerpo),
       _ => _gestion(pedido, partes, cuerpo),
     };
     if (datos == null) {

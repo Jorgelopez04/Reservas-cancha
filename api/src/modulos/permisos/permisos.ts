@@ -24,6 +24,7 @@ export const PERMISOS = [
   'tarifas:gestionar',
   'festivos:gestionar',
   'usuarios:gestionar_roles',
+  'asistente:usar',
 ] as const;
 
 export type Permiso = (typeof PERMISOS)[number];
@@ -36,6 +37,7 @@ export const PERMISOS_POR_ROL: Readonly<Record<Rol, readonly Permiso[]>> = {
     'reservas:cancelar_propias',
     'pagos:pagar_propios',
     'deudas:ver_propias',
+    'asistente:usar',
   ],
   coordinador: [
     'disponibilidad:ver',
