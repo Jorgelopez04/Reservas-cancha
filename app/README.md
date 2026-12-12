@@ -4,7 +4,7 @@ Una sola app para los tres roles; lo que se ve depende del rol de la cuenta. Cor
 
 | Rol | Pantallas |
 |---|---|
-| Cliente | Inicio, Reservar, Boletos y Cuenta: ver la disponibilidad, reservar, pagar, cancelar y pagar deudas por daños |
+| Cliente | Inicio, Reservar, Asistente, Boletos y Cuenta: ver la disponibilidad, reservar, pagar, cancelar, pagar deudas por daños y preguntarle al asistente de IA, que propone reservas y cancelaciones en tarjetas que el cliente confirma |
 | Coordinador | Agenda (quién juega en cada cancha, marcar si llegó y reportar daños con fotos), Daños (sus reportes y lo que decidió el admin) y Cuenta |
 | Admin | Agenda (además, cancelar una reserva que no ha empezado, con un motivo que el cliente ve y devolución total), Sede (horario, canchas, precios, festivos y roles de los usuarios), Cobros (valorar daños, deudas con pago en efectivo y reembolsos) y Cuenta |
 
@@ -44,7 +44,7 @@ Para revisar el diseño o mostrar el proyecto sin API ni cuenta:
 flutter run -d chrome --web-port 5001 -t lib/main_demo.dart
 ```
 
-Arranca con una sesión de muestra y una API falsa en memoria (`lib/demo/api_demo.dart`) con reservas, turnos y una deuda cuyas fechas se calculan a partir de hoy. Se puede reservar y pagar con el checkout de prueba. Con `?entrar` al final de la dirección (`http://localhost:5001/?entrar`) arranca en la pantalla de entrar; ahí el formulario no funciona porque no hay Supabase. Con `?rol=coordinador` o `?rol=admin` (`http://localhost:5001/?rol=admin`) entra con ese rol y datos de muestra de agenda, daños, deudas, reembolsos, canchas, festivos y usuarios. Nada del modo demo entra en la app real: solo lo usa `main_demo.dart`.
+Arranca con una sesión de muestra y una API falsa en memoria (`lib/demo/api_demo.dart`) con reservas, turnos y una deuda cuyas fechas se calculan a partir de hoy. Se puede reservar y pagar con el checkout de prueba. Con `?entrar` al final de la dirección (`http://localhost:5001/?entrar`) arranca en la pantalla de entrar; ahí el formulario no funciona porque no hay Supabase. Con `?rol=coordinador` o `?rol=admin` (`http://localhost:5001/?rol=admin`) entra con ese rol y datos de muestra de agenda, daños, deudas, reembolsos, canchas, festivos y usuarios. El asistente del modo demo no usa IA: responde con un guion a unas pocas frases (qué hay libre, precios, mis reservas, cancelar) y devuelve las mismas tarjetas que el real. Nada del modo demo entra en la app real: solo lo usa `main_demo.dart`.
 
 ## Pruebas y análisis
 
@@ -67,7 +67,7 @@ flutter test
 | `lib/rutas/` | Navegación con go_router; sin sesión, todo lleva a `/entrar`, y cada rol solo llega a sus pantallas |
 | `lib/componentes/` | Piezas reutilizables: deportes y sus superficies, cancha dibujada, balón con física, botón de mantener, precio que rueda, boleto |
 | `lib/demo/` | La API falsa del modo demo |
-| `lib/pantallas/` | Entrar, inicio, reservar, boletos, cuenta y pago; en `gestion/`, el panel del coordinador y del admin |
+| `lib/pantallas/` | Entrar, inicio, reservar, asistente, boletos, cuenta y pago; en `gestion/`, el panel del coordinador y del admin |
 
 ## Diseño
 

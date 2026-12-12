@@ -1,3 +1,4 @@
+import type Anthropic from '@anthropic-ai/sdk';
 import type { PGlite } from '@electric-sql/pglite';
 import type { INestApplication, Type } from '@nestjs/common';
 import { getDrizzleToken } from '@nestjs/drizzle';
@@ -24,6 +25,11 @@ import {
   type PasarelaDePagos,
 } from '../../src/modulos/pagos/pasarela.js';
 import { PasarelaSimulada } from '../../src/modulos/pagos/pasarela-simulada.js';
+import {
+  MODELO_ASISTENTE,
+  type ModeloAsistente,
+  type PedidoAlModelo,
+} from '../../src/modulos/asistente/modelo.js';
 import { RELOJ, type Reloj } from '../../src/nucleo/disponibilidad/puertos.js';
 import { crearBaseDePrueba } from './base-de-prueba.js';
 import { crearEmisorDeTokens } from './tokens-de-prueba.js';
@@ -39,6 +45,63 @@ export class FuenteFestivosFalsa implements FuenteFestivos {
     this.llamadas++;
     if (this.fallaCon !== null) throw new ErrorFuenteFestivos(this.fallaCon);
     return this.porAnio.get(anio) ?? [];
+  }
+}
+
+type Bloque = Anthropic.ContentBlock;
+
+/**
+ * Reemplaza a Claude: cada prueba encola lo que responde en cada vuelta
+ * (texto, herramientas o un error) y luego revisa lo que recibió.
+ */
+export class ModeloFalso implements ModeloAsistente {
+  readonly respuestas: ((pedido: PedidoAlModelo) => Anthropic.Message)[] = [];
+  readonly pedidos: PedidoAlModelo[] = [];
+
+  async responder(pedido: PedidoAlModelo): Promise<Anthropic.Message> {
+    // Copia: el servicio sigue agregando mensajes al mismo arreglo.
+    this.pedidos.push({ ...pedido, messages: [...pedido.messages] });
+    const siguiente = this.respuestas.shift();
+    return siguiente
+      ? siguiente(pedido)
+      : ModeloFalso.texto('Hola, ¿en qué te ayudo?');
+  }
+
+  static mensaje(
+    content: Bloque[],
+    stop_reason: Anthropic.StopReason,
+  ): Anthropic.Message {
+    return {
+      id: `msg_${crypto.randomUUID()}`,
+      type: 'message',
+      role: 'assistant',
+      model: 'claude-haiku-5-5',
+      content,
+      stop_reason,
+      stop_sequence: null,
+      usage: { input_tokens: 100, output_tokens: 20 },
+    } as Anthropic.Message;
+  }
+
+  static texto(texto: string): Anthropic.Message {
+    return ModeloFalso.mensaje(
+      [{ type: 'text', text: texto, citations: null }],
+      'end_turn',
+    );
+  }
+
+  static herramienta(name: string, input: unknown): Anthropic.Message {
+    return ModeloFalso.mensaje(
+      [
+        {
+          type: 'tool_use',
+          id: `toolu_${crypto.randomUUID().replaceAll('-', '')}`,
+          name,
+          input,
+        } as Bloque,
+      ],
+      'tool_use',
+    );
   }
 }
 
@@ -79,6 +142,7 @@ export async function crearAppDePrueba<
   const pasarela = (opciones.pasarela ?? new PasarelaSimulada()) as P;
   const almacen = crearAlmacenDePrueba();
   const correos = new InMemoryMailTransport();
+  const modelo = new ModeloFalso();
 
   const modulo = await Test.createTestingModule({
     imports: [AppModule],
@@ -94,6 +158,8 @@ export async function crearAppDePrueba<
     .useValue(reloj)
     .overrideProvider(PASARELA_DE_PAGOS)
     .useValue(pasarela)
+    .overrideProvider(MODELO_ASISTENTE)
+    .useValue(modelo)
     .overrideProvider(MailTransport)
     .useValue(correos)
     .overrideProvider(STORAGE_MODULE_OPTIONS)
@@ -148,6 +214,7 @@ export async function crearAppDePrueba<
     pasarela,
     almacen,
     correos,
+    modelo,
     entregarCorreos,
     firmar: emisor.firmar,
     crearUsuario,

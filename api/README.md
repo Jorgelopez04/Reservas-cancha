@@ -115,6 +115,7 @@ Todos van con el prefijo `/api` y piden token, salvo `/health` y `/ready`. La do
 | `GET /deudas?estado=vencida` | Admin | Todas las deudas, con el nombre del cliente |
 | `GET /deudas/:id` | La dueña, o el admin | Una deuda |
 | `POST /deudas/:id/pago-efectivo` | Admin | Registra que el cliente pagó el total en efectivo |
+| `POST /asistente/mensajes` | Cliente | Un mensaje al asistente de IA (`texto`, y `conversacionId` para seguir una conversación). Devuelve la respuesta y las propuestas que el cliente puede confirmar |
 | `GET /festivos?anio=2027` | Todos | Festivos del año |
 | `POST /festivos` | Admin | Agrega un festivo local |
 | `DELETE /festivos/:fecha` | Admin | Borra un festivo local (los oficiales no se borran) |
@@ -212,6 +213,46 @@ Los recordatorios los encola una tarea cada minuto. La marca del recordatorio y 
 
 Las tablas del outbox (esquema `nest_outbox`) las crea la migración del paso 10, con el SQL que imprime `npx @nestjs/outbox sql`. La API no migra sola: al arrancar verifica que el esquema esté en la versión que necesita el paquete.
 
+## Asistente de IA (Claude)
+
+El cliente le escribe al asistente en lenguaje natural ("¿qué hay libre el sábado en la noche?"). La API corre el bucle de herramientas de la API de Claude con el SDK oficial (`@anthropic-ai/sdk`) y el modelo Claude Haiku 5.5 (`claude-haiku-5-5`), el más económico, con esfuerzo bajo.
+
+1. La API manda al modelo el historial de la conversación, el prompt del sistema (reglas de la sede, estilo) y las herramientas.
+2. Si el modelo pide una herramienta, la API la ejecuta en nombre del cliente con los mismos servicios que usan los endpoints, y le devuelve el resultado. Un error de negocio (turno ocupado, argumentos inválidos) vuelve al modelo marcado como error, para que se lo explique al cliente.
+3. Se repite hasta que el modelo responde, con un máximo de 6 vueltas por mensaje.
+
+| Herramienta | Qué hace |
+|---|---|
+| `ver_sede` | Horario, deportes con sus precios, alquileres y festivos de los próximos 60 días |
+| `consultar_disponibilidad` | Canchas de un deporte y sus horas libres en una fecha |
+| `proponer_reserva` | Cotiza con el núcleo y muestra una tarjeta con el precio exacto |
+| `mis_reservas` | Las reservas del cliente: las próximas y las últimas |
+| `proponer_cancelacion` | Muestra una tarjeta para cancelar, con lo que se devolvería |
+
+- **El asistente no cambia datos.** Todas las herramientas consultan o proponen. Reservar lo hace la app cuando el cliente toca "Apartar" en la tarjeta (`POST /reservas`, con sus reglas y su control de concurrencia); cancelar se confirma en el boleto.
+- **Historial.** Cada conversación es de un usuario (`asistente_conversaciones`) y cada mensaje guarda los bloques tal como los usa la API de Claude (`asistente_mensajes`), incluido el razonamiento, para reenviarlos sin cambios. La API solo agrega mensajes. Si llegan dos mensajes a la vez a la misma conversación, el segundo responde 409.
+- **Límites.** 1000 caracteres por mensaje, 40 mensajes por persona en 24 horas (`ASISTENTE_MENSAJES_POR_DIA`, 429 al pasarlo) y 80 mensajes por conversación.
+- **Caché.** El prompt del sistema y las herramientas no cambian entre peticiones (la fecha va en el mensaje del cliente), así que la API de Claude puede reutilizarlos de su caché.
+- **Fallos.** Sin credenciales, con credenciales inválidas o si la API de Claude no responde, el endpoint responde 503. Si el modelo se niega a responder, el cliente recibe un mensaje fijo.
+- **Por qué el SDK de Anthropic y no `@nestjs/ai`.** `@nestjs/ai` trabaja sobre el SDK de Vercel AI con proveedores intercambiables. Aquí el proveedor es fijo y el SDK oficial da acceso directo a lo que usa el asistente: herramientas estrictas, esfuerzo, caché del prompt y bloques de razonamiento.
+- **Pruebas.** El modelo es un puerto (`MODELO_ASISTENTE`). Las e2e lo reemplazan por un modelo falso que responde lo que cada prueba encola, así que no llaman a la API de Claude ni gastan.
+
+### Credenciales
+
+En tu equipo, lo más simple es iniciar sesión con la CLI de Anthropic (cuenta de la Claude Console, distinta de la de claude.ai). La API la detecta sola, sin llave:
+
+```bash
+ant auth login
+```
+
+En Windows, `ant` se instala con Go (`go install github.com/anthropics/anthropic-cli/v2/cmd/ant@latest`) o desde los zip de [sus versiones](https://github.com/anthropics/anthropic-cli/releases). Si prefieres no instalarlo, usa la llave del párrafo siguiente en `api/.env`.
+
+Si Claude Code te avisa que su propio `/login` está por vencer o venció, ejecuta `/login` antes: si no, Claude Code podría pasar a usar esta sesión y cobrar la conversación a la organización de la Console.
+
+Para la API desplegada se usa una llave: créala en [platform.claude.com](https://platform.claude.com) (API Keys) y ponla en `ANTHROPIC_API_KEY`. Nunca va en la app ni en el repositorio.
+
+La migración `20261214120000_asistente.sql` crea las tablas del asistente. Aplícala con `npx supabase db push --remote`.
+
 ## Estructura
 
 ```
@@ -228,7 +269,7 @@ src/
 │   ├── asistencia/    agenda del día y marca de asistencia
 │   └── tarifas/       tarifas y alquileres
 ├── negocios/canchas/  reglas de las canchas (implementa el contrato Strategy)
-└── modulos/           auth, permisos, usuarios, festivos, pagos, deudas, notificaciones (correos)
+└── modulos/           auth, permisos, usuarios, festivos, pagos, deudas, notificaciones (correos), asistente (IA)
 ```
 
 ### Arquitectura del núcleo (hexagonal)

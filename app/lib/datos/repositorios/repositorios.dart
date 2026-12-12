@@ -1,4 +1,5 @@
 import '../../core/api/cliente_api.dart';
+import '../modelos/asistente.dart';
 import '../modelos/modelos.dart';
 
 typedef Json = Map<String, dynamic>;
@@ -150,4 +151,22 @@ class DeudasRepositorio {
 
   Future<List<Deuda>> mias() async =>
       _lista(await _api.get<List<dynamic>>('/deudas/mias'), Deuda.fromJson);
+}
+
+/// El asistente de IA: cada mensaje vuelve con su respuesta y sus
+/// propuestas. Sin `conversacionId` empieza una conversación nueva.
+class AsistenteRepositorio {
+  const AsistenteRepositorio(this._api);
+
+  final ClienteApi _api;
+
+  Future<RespuestaAsistente> enviar(
+    String texto, {
+    String? conversacionId,
+  }) async => RespuestaAsistente.fromJson(
+    await _api.post<Json>(
+      '/asistente/mensajes',
+      cuerpo: {'texto': texto, 'conversacionId': ?conversacionId},
+    ),
+  );
 }

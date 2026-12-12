@@ -103,6 +103,18 @@ export const esquemaEntorno = z
     // instancias que solo atienden la API).
     OUTBOX_RELAY: z.enum(['on', 'off']).default('on'),
 
+    // Asistente de IA (API de Claude). La llave se crea en la Claude Console
+    // (platform.claude.com → API Keys). En desarrollo también sirve la sesión
+    // de `ant auth login`, sin llave. Sin ninguna, el asistente responde 503.
+    ANTHROPIC_API_KEY: z
+      .string()
+      .regex(/^sk-ant-/, 'Debe ser una API key de Anthropic (sk-ant-…)')
+      .optional(),
+    ASISTENTE_MODELO: z.string().min(1).default('claude-haiku-5-5'),
+    // Mensajes que cada persona puede escribirle al asistente por día: pone
+    // un techo al gasto.
+    ASISTENTE_MENSAJES_POR_DIA: z.coerce.number().int().positive().default(40),
+
     OBSERVE_APP_KEY: z.string().optional(),
     OBSERVE_APP_SECRET: z.string().optional(),
   })

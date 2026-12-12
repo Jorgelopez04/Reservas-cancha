@@ -26,7 +26,9 @@ enum Rama {
   agenda('/agenda'),
   danos('/danos'),
   gestion('/gestion'),
-  cobros('/cobros');
+  cobros('/cobros'),
+  // Va al final: el índice de cada rama es su posición en el router.
+  asistente('/asistente');
 
   const Rama(this.ruta);
 
@@ -47,6 +49,12 @@ List<Destino> destinosDe(Rol rol) => switch (rol) {
       iconoActivo: Icons.sports_soccer_rounded,
       nombre: 'Reservar',
       rama: Rama.reservar,
+    ),
+    (
+      icono: Icons.chat_bubble_outline_rounded,
+      iconoActivo: Icons.chat_bubble_rounded,
+      nombre: 'Asistente',
+      rama: Rama.asistente,
     ),
     (
       icono: Icons.confirmation_num_outlined,
@@ -161,13 +169,16 @@ class _BarraInferior extends StatelessWidget {
                 child: LayoutBuilder(
                   builder: (context, medidas) {
                     final ancho = medidas.maxWidth / destinos.length;
+                    // Con cinco destinos en un teléfono, el indicador se
+                    // abre para que quepa el nombre.
+                    final sangria = ancho < 84 ? 3.0 : 8.0;
                     return Stack(
                       children: [
                         AnimatedPositioned(
                           duration: Movimiento.o(context, Movimiento.medio),
                           curve: Movimiento.entradaSalida,
-                          left: ancho * actual + 8,
-                          width: ancho - 16,
+                          left: ancho * actual + sangria,
+                          width: ancho - sangria * 2,
                           top: 0,
                           bottom: 0,
                           child: DecoratedBox(
