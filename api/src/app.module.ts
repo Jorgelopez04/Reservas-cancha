@@ -53,8 +53,12 @@ import { AsistenciaModule } from './nucleo/asistencia/asistencia.module.js';
     }),
     DatabaseModule,
     HealthModule,
-    // Tareas programadas (sincronización anual de festivos).
-    ScheduleModule.forRoot(),
+    // Tareas programadas (vencimientos, reembolsos, recordatorios, festivos…).
+    // En Lambda van apagadas: las dispara EventBridge (src/lambda.ts). Se lee
+    // de process.env porque la lista de módulos se arma antes que la config.
+    ...(process.env.TAREAS_PROGRAMADAS === 'off'
+      ? []
+      : [ScheduleModule.forRoot()]),
     // Reintentos y tiempos límite para servicios externos.
     ResilienceModule.forRoot({
       presets: {

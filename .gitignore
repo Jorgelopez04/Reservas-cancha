@@ -36,3 +36,6 @@ AGENTS.md
 
 # Resultados de las evaluaciones del asistente (npm run eval)
 api/evals/resultados/
+
+# Paquete de AWS Lambda (npm run empaquetar:lambda)
+api/.lambda/

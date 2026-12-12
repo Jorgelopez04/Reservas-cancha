@@ -13,9 +13,13 @@ export const esquemaEntorno = z
 
     // Cadena de conexión del "Session pooler" de Supabase (compatible con IPv4).
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
-    // Ruta opcional al certificado raíz de Supabase. Si se define, la conexión
-    // TLS verifica el certificado del servidor.
+    // Certificado raíz de Supabase, opcional: la ruta al archivo o el PEM
+    // mismo (en AWS Lambda llega como texto desde los secretos). Si se define,
+    // la conexión TLS verifica el certificado del servidor.
     DATABASE_CA_CERT: z.string().min(1).optional(),
+    // Conexiones abiertas por instancia. En AWS Lambda cada instancia atiende
+    // una petición a la vez, así que basta con 1 o 2.
+    DATABASE_POOL_MAX: z.coerce.number().int().positive().default(10),
 
     SUPABASE_URL: z.url({ protocol: /^https$/ }),
 
@@ -103,6 +107,10 @@ export const esquemaEntorno = z
     // `off` apaga el relay del outbox en esta instancia (pruebas, o
     // instancias que solo atienden la API).
     OUTBOX_RELAY: z.enum(['on', 'off']).default('on'),
+    // `off` no registra los temporizadores de @nestjs/schedule. En AWS Lambda
+    // el proceso se congela entre invocaciones: ahí las tareas las dispara
+    // EventBridge Scheduler (ver src/lambda.ts).
+    TAREAS_PROGRAMADAS: z.enum(['on', 'off']).default('on'),
 
     // Asistente de IA (API de Claude). La llave se crea en la Claude Console
     // (platform.claude.com → API Keys). En desarrollo también sirve la sesión

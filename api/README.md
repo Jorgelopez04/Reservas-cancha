@@ -24,6 +24,9 @@ $ npm run start:dev
 
 # producción
 $ npm run start:prod
+
+# paquete para AWS Lambda (ver "AWS Lambda")
+$ npm run empaquetar:lambda
 ```
 
 Con la app corriendo:
@@ -312,11 +315,48 @@ Variables: `EVAL_MODELO`, `EVAL_ESFUERZO`, `EVAL_REPETICIONES` (para medir la va
 
 El ajuste: decirle que la app muestra el texto tal cual (sin asteriscos, negritas, títulos ni tablas; varias opciones, una por línea) y que lo que no es de la sede no lo hace "ni siquiera en parte", sino que lo dice en una frase y ofrece ayuda con reservas. Antes de comparar se corrigieron reglas del calificador que daban falsos positivos al leer las respuestas ("nada está reservado todavía", "no tiene libre a las 7:00 p. m."); solo aceptan más formas de decir lo correcto, así que no cambian el resultado del prompt original.
 
+## AWS Lambda
+
+En producción la API corre en AWS Lambda detrás de API Gateway (HTTP API). El mismo paquete tiene dos manejadores, en `src/lambda.ts`:
+
+- **`dist/lambda.http`** atiende la API completa. `@codegenie/serverless-express`, el adaptador que recomienda la documentación de Nest, traduce cada evento de API Gateway (formato 2.0) en una petición para el Express de Nest. La app arranca una vez por instancia y se reutiliza mientras está caliente. Si el arranque falla, la siguiente invocación lo reintenta.
+- **`dist/lambda.tareas`** corre una tarea programada. En Lambda el proceso se congela entre invocaciones, así que los `@Interval` y `@Cron` de `@nestjs/schedule` no sirven. Con `TAREAS_PROGRAMADAS=off` no se registran, y EventBridge Scheduler invoca esta función con `{ "tarea": "<nombre>" }`:
+
+| Tarea | Frecuencia |
+|---|---|
+| `expirar-reservas` | cada 5 minutos |
+| `marcar-asistencia` | cada minuto |
+| `ejecutar-reembolsos` | cada minuto |
+| `encolar-recordatorios` | cada minuto |
+| `enviar-correos` | cada minuto (hasta 20 vueltas del relay del outbox) |
+| `aplicar-multas` | cada 5 minutos |
+| `limpiar-fotos` | cada 15 minutos |
+| `purgar-idempotencia` | cada hora |
+| `sincronizar-festivos` | 1 de diciembre a las 3:00 |
+
+La lista vive en `src/lambda/tareas.ts`, con la expresión de EventBridge de cada una. Una prueba e2e falla si la app tiene un `@Interval` o `@Cron` que no está en la lista. Todas las tareas ya toleraban correr en varias instancias a la vez (`skip locked`, transacciones), así que una invocación que se cruce con otra no duplica nada.
+
+Los correos dejan de salir al instante: el relay del outbox ya no revisa la cola de forma continua, sino que los envía en la siguiente pasada de `enviar-correos`, en menos de un minuto.
+
+`npm run empaquetar:lambda` compila y arma `.lambda/` con `dist` y las dependencias de producción, sin `.env` ni otros secretos. Quita lo que no se carga en ejecución: PGlite y TypeScript, que npm instala como dependencias "peer" de drizzle y Swagger, más los tipos y los mapas de código. Pesa unos 42 MB sin comprimir; el límite de Lambda es 250 MB. Al final importa el paquete en un proceso aparte para comprobar que no falta ninguna dependencia. Terraform lo comprime en un zip al desplegar.
+
+Variables propias de Lambda (las demás son las mismas de siempre):
+
+| Variable | En Lambda | Para qué |
+|---|---|---|
+| `TAREAS_PROGRAMADAS` | `off` | No registra los temporizadores de `@nestjs/schedule` |
+| `OUTBOX_RELAY` | `off` | El relay no revisa la cola por su cuenta; lo corre la tarea `enviar-correos` |
+| `FESTIVOS_SINCRONIZAR_AL_ARRANCAR` | `false` | No descarga festivos en cada arranque en frío |
+| `DATABASE_POOL_MAX` | `2` | Cada instancia atiende una petición a la vez |
+| `DATABASE_CA_CERT` | el PEM | Acepta el certificado como texto, además de como ruta a un archivo |
+
 ## Estructura
 
 ```
 evals/                 evaluación del asistente con un modelo real (npm run eval)
+scripts/               empaquetado para AWS Lambda (npm run empaquetar:lambda)
 src/
+├── lambda.ts          manejadores de AWS Lambda: http y tareas (lambda/ tiene el adaptador y la lista de tareas)
 ├── config/            variables de entorno validadas con Zod
 ├── database/          conexión a PostgreSQL, esquema de Drizzle y almacén de claves de idempotencia
 ├── health/            /health y /ready
