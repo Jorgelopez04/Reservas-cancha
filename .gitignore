@@ -33,3 +33,6 @@ AGENTS.md
 
 # Fotos de daños guardadas en local (desarrollo)
 .almacen-local/
+
+# Resultados de las evaluaciones del asistente (npm run eval)
+api/evals/resultados/
