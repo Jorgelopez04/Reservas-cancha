@@ -233,7 +233,7 @@ El cliente le escribe al asistente en lenguaje natural ("¿qué hay libre el sá
 - **Historial.** Cada conversación es de un usuario (`asistente_conversaciones`) y cada mensaje guarda los bloques tal como los usa la API de Claude (`asistente_mensajes`), incluido el razonamiento, para reenviarlos sin cambios. La API solo agrega mensajes. Si llegan dos mensajes a la vez a la misma conversación, el segundo responde 409.
 - **Límites.** 1000 caracteres por mensaje, 40 mensajes por persona en 24 horas (`ASISTENTE_MENSAJES_POR_DIA`, 429 al pasarlo) y 80 mensajes por conversación.
 - **Caché.** El prompt del sistema y las herramientas no cambian entre peticiones (la fecha va en el mensaje del cliente), así que la API de Claude puede reutilizarlos de su caché.
-- **Fallos.** Sin credenciales, con credenciales inválidas o si la API de Claude no responde, el endpoint responde 503. Si el modelo se niega a responder, el cliente recibe un mensaje fijo.
+- **Fallos.** Sin credenciales, con credenciales inválidas, sin créditos en la Claude Console o si la API de Claude no responde, el endpoint responde 503 y el log guarda el detalle. Si el modelo se niega a responder, el cliente recibe un mensaje fijo.
 - **Por qué el SDK de Anthropic y no `@nestjs/ai`.** `@nestjs/ai` trabaja sobre el SDK de Vercel AI con proveedores intercambiables. Aquí el proveedor es fijo y el SDK oficial da acceso directo a lo que usa el asistente: herramientas estrictas, esfuerzo, caché del prompt y bloques de razonamiento.
 - **Pruebas.** El modelo es un puerto (`MODELO_ASISTENTE`). Las e2e lo reemplazan por un modelo falso que responde lo que cada prueba encola, así que no llaman a la API de Claude ni gastan.
 

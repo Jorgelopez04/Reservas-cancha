@@ -37,10 +37,15 @@ export class ModeloClaude implements ModeloAsistente {
 
   constructor(private readonly config: ConfigService<Entorno, true>) {}
 
+  /** El cliente del SDK. Las pruebas lo reemplazan para simular la API. */
+  protected crearCliente(): Anthropic {
+    // El SDK reintenta solo los errores que vale la pena reintentar.
+    return new Anthropic({ timeout: 60_000, maxRetries: 2 });
+  }
+
   async responder(pedido: PedidoAlModelo): Promise<Anthropic.Message> {
     try {
-      // El SDK reintenta solo los errores que vale la pena reintentar.
-      this.cliente ??= new Anthropic({ timeout: 60_000, maxRetries: 2 });
+      this.cliente ??= this.crearCliente();
       return await this.cliente.messages.create({
         model: this.config.get('ASISTENTE_MODELO', { infer: true }),
         max_tokens: 8000,
@@ -68,7 +73,15 @@ export class ModeloClaude implements ModeloAsistente {
         this.log.warn(`La API de Claude no respondió: ${error.message}`);
         throw new ServiceUnavailableException(NO_DISPONIBLE);
       }
-      if (error instanceof Anthropic.APIError) throw error;
+      if (error instanceof Anthropic.APIError) {
+        // Cualquier otro rechazo (sin créditos, una petición mal formada):
+        // el cliente no puede hacer nada, así que también es un 503. El log
+        // guarda el detalle y el id de la petición para revisarlo.
+        this.log.error(
+          `La API de Claude rechazó la petición (${error.status ?? 'sin estado'}, ${error.requestID ?? 'sin id'}): ${error.message}`,
+        );
+        throw new ServiceUnavailableException(NO_DISPONIBLE);
+      }
       // Sin credenciales, el SDK falla antes de llamar a la API.
       if (error instanceof Anthropic.AnthropicError) {
         this.log.error(`No se pudo usar el modelo: ${error.message}`);
