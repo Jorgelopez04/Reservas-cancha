@@ -43,6 +43,9 @@ $ npm run test:e2e
 
 # cobertura
 $ npm run test:cov
+
+# evaluación del asistente con un modelo real (ver "Evaluación del asistente")
+$ npm run eval
 ```
 
 Las pruebas de `test/base-de-datos` aplican las migraciones de `supabase/migrations` en un PostgreSQL que corre dentro del proceso ([PGlite](https://pglite.dev)), sin Docker ni conexión a Supabase. Prueban el esquema y sus restricciones. Las pruebas de concurrencia necesitan conexiones simultáneas reales y corren contra el proyecto `reservas-test`.
@@ -288,9 +291,31 @@ Las mismas cinco herramientas se ofrecen por [MCP](https://modelcontextprotocol.
 
 El token de Supabase vence en una hora. Para renovarlo, repite el paso 2 y vuelve a agregar el servidor después de `claude mcp remove reservas`.
 
+### Evaluación del asistente
+
+Las pruebas e2e del asistente usan un modelo falso: comprueban el bucle y las herramientas, no si el modelo responde bien. `npm run eval` lo mide con un modelo real sobre 22 casos escritos a mano (`evals/casos.ts`): precios y horario, disponibilidad, propuestas de reserva (con alquileres, en fin de semana, en festivo), turnos ocupados, pasados, fuera de horario o a más de 30 días, pedidos incompletos, las reservas del cliente y su cancelación, la reserva de otra persona, un pedido fuera de tema, una instrucción inyectada y un mensaje en inglés.
+
+- **Datos fijos.** Levanta la API de prueba (PGlite con todas las migraciones, reloj fijo el miércoles 10 de marzo de 2027 a las 10:00) con cuatro canchas, turnos ocupados y una reserva del cliente. No toca Supabase.
+- **Motor.** Sin créditos de la API de Claude, cada caso corre con Claude Code sin interfaz (`claude -p`) y la cuota del plan de quien la ejecuta: modelo `claude-haiku-5-5` con esfuerzo bajo, como la app; el prompt del sistema del asistente en lugar del de Claude Code; sin herramientas de Claude Code ni configuración del usuario o del proyecto; y solo con el servidor MCP de la API de prueba. Las herramientas llegan por MCP y no por el bucle de `AsistenteService`, así que mide el prompt, las herramientas y el modelo, no ese bucle (que cubren las e2e).
+- **Calificación por código**, sin un segundo modelo de juez (`evals/calificador.ts`). Cada caso revisa lo suyo: qué herramientas usó, con qué fecha y deporte consultó, la cancha, fecha, hora, horas y alquileres de la propuesta, y qué dice la respuesta. Todas revisan además que no invente precios (cada monto debe salir de las herramientas, o ser cuentas con ellos), que no use negritas, títulos ni tablas y que no diga que la reserva ya quedó hecha. Un caso aprueba si pasan todas sus revisiones.
+- **Resultados.** Imprime una tabla y guarda el detalle de cada corrida, con la respuesta y las herramientas, en `evals/resultados/` (fuera del repositorio). Termina con error si aprueba menos del 80 % de los casos.
+- **Pruebas del calificador.** `evals/calificador.spec.ts` lo prueba con respuestas grabadas y corre con `npm test`, sin modelo.
+
+Variables: `EVAL_MODELO`, `EVAL_ESFUERZO`, `EVAL_REPETICIONES` (para medir la variación entre corridas), `EVAL_CONCURRENCIA` (3), `EVAL_CASOS` (ids separados por coma) y `EVAL_UMBRAL` (0.8). Si `claude` no está en el PATH, `CLAUDE_BIN` con la ruta del ejecutable.
+
+**Resultados** (diciembre de 2026, `claude-haiku-5-5` con esfuerzo bajo, 3 repeticiones por caso):
+
+| Prompt | Aprobadas | Qué falló |
+|---|---|---|
+| Original | 62 de 66 (94 %) | En 4 respuestas resaltó la cancha con negritas, que en la app se ven como asteriscos. En una corrida anterior, de una sola repetición, escribió el poema que le pidieron fuera de tema |
+| Ajustado | 66 de 66 (100 %) | Nada |
+
+El ajuste: decirle que la app muestra el texto tal cual (sin asteriscos, negritas, títulos ni tablas; varias opciones, una por línea) y que lo que no es de la sede no lo hace "ni siquiera en parte", sino que lo dice en una frase y ofrece ayuda con reservas. Antes de comparar se corrigieron reglas del calificador que daban falsos positivos al leer las respuestas ("nada está reservado todavía", "no tiene libre a las 7:00 p. m."); solo aceptan más formas de decir lo correcto, así que no cambian el resultado del prompt original.
+
 ## Estructura
 
 ```
+evals/                 evaluación del asistente con un modelo real (npm run eval)
 src/
 ├── config/            variables de entorno validadas con Zod
 ├── database/          conexión a PostgreSQL, esquema de Drizzle y almacén de claves de idempotencia

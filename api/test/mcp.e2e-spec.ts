@@ -26,7 +26,11 @@ describe('Servidor MCP (e2e)', () => {
     return cliente;
   }
 
-  async function llamar(cliente: Client, name: string, args: object = {}) {
+  async function llamar(
+    cliente: Client,
+    name: string,
+    args: Record<string, unknown> = {},
+  ) {
     const resultado = await cliente.callTool({ name, arguments: args });
     const [bloque] = resultado.content as Texto[];
     return { error: resultado.isError === true, texto: bloque.text };
