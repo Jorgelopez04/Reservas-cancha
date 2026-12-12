@@ -25,7 +25,6 @@ data "archive_file" "api" {
   type        = "zip"
   source_dir  = local.paquete
   output_path = "${path.module}/.build/api.zip"
-  excludes    = ["programacion.json"]
 }
 
 resource "aws_iam_role" "api" {

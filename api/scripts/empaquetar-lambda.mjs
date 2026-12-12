@@ -9,16 +9,8 @@
  *   npm run empaquetar:lambda
  */
 import { execFileSync } from 'node:child_process';
-import {
-  cpSync,
-  lstatSync,
-  mkdirSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { cpSync, lstatSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 /**
  * Corre dentro de .lambda/ e importa el paquete como lo haría Lambda.
@@ -92,15 +84,6 @@ for (const dependencia of SOBRAN) {
   });
 }
 borrarArchivos(join(PAQUETE, 'node_modules'));
-
-// Terraform crea un horario de EventBridge por cada tarea de esta lista.
-const { PROGRAMACION } = await import(
-  pathToFileURL(join(PAQUETE, 'dist', 'lambda', 'programacion.js')).href
-);
-writeFileSync(
-  join(PAQUETE, 'programacion.json'),
-  `${JSON.stringify(PROGRAMACION, null, 2)}\n`,
-);
 
 console.log('Probando el paquete...');
 execFileSync(process.execPath, ['--input-type=module', '-e', PRUEBA], {

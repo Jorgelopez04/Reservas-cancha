@@ -334,7 +334,7 @@ En producción la API corre en AWS Lambda y se publica por la URL de la función
 | `purgar-idempotencia` | cada hora |
 | `sincronizar-festivos` | 1 de diciembre a las 3:00 |
 
-La frecuencia de cada tarea vive en `src/lambda/programacion.ts`, y lo que hace, en `src/lambda/tareas.ts`; el tipo obliga a que las dos listas coincidan. El empaquetado deja la programación en `.lambda/programacion.json`, y Terraform crea un horario por cada tarea de ese archivo. Una prueba e2e falla si la app tiene un `@Interval` o `@Cron` que no está en la lista. Todas las tareas ya toleraban correr en varias instancias a la vez (`skip locked`, transacciones), así que una invocación que se cruce con otra no duplica nada.
+La frecuencia de cada tarea vive en `src/lambda/programacion.json`, y lo que hace, en `src/lambda/tareas.ts`; el tipo obliga a que las dos listas coincidan. Terraform lee el mismo JSON y crea un horario por tarea. Una prueba e2e falla si la app tiene un `@Interval` o `@Cron` que no está en la lista. Todas las tareas ya toleraban correr en varias instancias a la vez (`skip locked`, transacciones), así que una invocación que se cruce con otra no duplica nada.
 
 Los correos dejan de salir al instante: el relay del outbox ya no revisa la cola de forma continua, sino que los envía en la siguiente pasada de `enviar-correos`, en menos de un minuto.
 

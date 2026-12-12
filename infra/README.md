@@ -16,7 +16,7 @@ EventBridge Scheduler (9 horarios) ──► Lambda reservas-tareas
 |---|---|
 | `arranque/` | El bucket donde Terraform guarda su estado y los roles con que GitHub Actions entra a AWS (OIDC). Se aplica una sola vez, a mano. |
 | `api.tf` | Las funciones `reservas-http` y `reservas-tareas` (mismo paquete), la URL pública de la primera, su rol con permisos mínimos y sus logs (14 días). |
-| `tareas.tf` | Un horario de EventBridge Scheduler por tarea programada, en hora de Colombia. La lista sale de la API (`api/src/lambda/programacion.ts`). |
+| `tareas.tf` | Un horario de EventBridge Scheduler por tarea programada, en hora de Colombia. La lista sale de la API (`api/src/lambda/programacion.json`). |
 | `secretos.tf` | Solo `API_URL_PUBLICA` en SSM. Los demás secretos los subes tú (ver abajo): Terraform nunca conoce sus valores. |
 | `web.tf` | El bucket privado de la app web y su distribución de CloudFront, que es lo único que puede leerlo. |
 | `presupuesto.tf` | Alerta por correo al 80 % de USD 1 al mes, y cuando AWS pronostica que el mes lo va a superar. |
