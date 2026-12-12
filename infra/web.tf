@@ -33,9 +33,31 @@ resource "aws_cloudfront_origin_access_control" "web" {
   signing_protocol                  = "sigv4"
 }
 
-# Política administrada de AWS: caché larga, con compresión.
+# Políticas administradas de AWS: caché larga con compresión, y los
+# encabezados de seguridad (HSTS, X-Content-Type-Options, X-Frame-Options,
+# Referrer-Policy, X-XSS-Protection) en cada respuesta.
 data "aws_cloudfront_cache_policy" "optimizada" {
   name = "Managed-CachingOptimized"
+}
+
+data "aws_cloudfront_response_headers_policy" "seguridad" {
+  name = "Managed-SecurityHeadersPolicy"
+}
+
+# Las subidas a medias del pipeline no se quedan ocupando espacio.
+resource "aws_s3_bucket_lifecycle_configuration" "web" {
+  bucket = aws_s3_bucket.web.id
+
+  rule {
+    id     = "subidas-incompletas"
+    status = "Enabled"
+
+    filter {}
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 1
+    }
+  }
 }
 
 resource "aws_cloudfront_distribution" "web" {
@@ -54,12 +76,13 @@ resource "aws_cloudfront_distribution" "web" {
   }
 
   default_cache_behavior {
-    target_origin_id       = "s3-web"
-    viewer_protocol_policy = "redirect-to-https"
-    allowed_methods        = ["GET", "HEAD"]
-    cached_methods         = ["GET", "HEAD"]
-    cache_policy_id        = data.aws_cloudfront_cache_policy.optimizada.id
-    compress               = true
+    target_origin_id           = "s3-web"
+    viewer_protocol_policy     = "redirect-to-https"
+    allowed_methods            = ["GET", "HEAD"]
+    cached_methods             = ["GET", "HEAD"]
+    cache_policy_id            = data.aws_cloudfront_cache_policy.optimizada.id
+    response_headers_policy_id = data.aws_cloudfront_response_headers_policy.seguridad.id
+    compress                   = true
   }
 
   # La app maneja sus propias rutas: cualquier ruta que no es un archivo

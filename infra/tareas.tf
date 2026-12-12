@@ -1,9 +1,9 @@
 # Un horario de EventBridge Scheduler por tarea programada. La lista y la
-# frecuencia de cada una salen de la API (src/lambda/programacion.ts), que el
-# empaquetado deja en api/.lambda/programacion.json.
+# frecuencia de cada una salen de la API (api/src/lambda/programacion.json),
+# la misma que usa su función de tareas.
 
 locals {
-  programacion = jsondecode(file("${local.paquete}/programacion.json"))
+  programacion = jsondecode(file("${path.module}/../api/src/lambda/programacion.json"))
 }
 
 resource "aws_iam_role" "horarios" {

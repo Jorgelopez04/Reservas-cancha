@@ -1,0 +1,11 @@
+{
+  "expirar-reservas": "rate(5 minutes)",
+  "marcar-asistencia": "rate(1 minute)",
+  "ejecutar-reembolsos": "rate(1 minute)",
+  "encolar-recordatorios": "rate(1 minute)",
+  "aplicar-multas": "rate(5 minutes)",
+  "limpiar-fotos": "rate(15 minutes)",
+  "purgar-idempotencia": "rate(1 hour)",
+  "sincronizar-festivos": "cron(0 3 1 12 ? *)",
+  "enviar-correos": "rate(1 minute)"
+}
