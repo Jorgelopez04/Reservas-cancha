@@ -8,7 +8,7 @@ import {
 import type { EstadoPago } from '../../database/esquema.js';
 import type { Transaccion } from '../../database/base-de-datos.js';
 import { RELOJ, type Reloj } from '../../comun/reloj.js';
-import { TEMAS, Notificador } from '../notificaciones/index.js';
+import { Notificador } from '../../comun/avisos/notificador.js';
 import {
   ErrorPasarela,
   type EstadoReembolso,
@@ -200,10 +200,7 @@ export class ReembolsosService {
    */
   private avisarAlCliente(reembolsoId: string) {
     return async (tx: Transaccion) => {
-      await this.notificador.avisar(tx, {
-        tema: TEMAS.reembolsoTerminado,
-        reembolsoId,
-      });
+      await this.notificador.reembolsoTerminado(tx, reembolsoId);
     };
   }
 

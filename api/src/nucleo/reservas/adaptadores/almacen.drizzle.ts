@@ -31,7 +31,7 @@ import {
   anularCobrosPendientes,
   encolarReembolsosDeReserva,
 } from '../../../database/reembolsos.js';
-import { TEMAS, Notificador } from '../../../modulos/notificaciones/index.js';
+import { Notificador } from '../../../comun/avisos/notificador.js';
 import { TurnoOcupado } from '../../dominio/errores.js';
 import type { Intervalo } from '../../dominio/reglas-de-negocio.js';
 import type {
@@ -186,6 +186,9 @@ class OperacionesDrizzle implements OperacionesReserva {
           })),
         );
       }
+      // El aviso de "reserva creada" se guarda con la reserva.
+      await this.notificador.reservaCreada(this.tx, id);
+      this.avisos++;
       return id;
     } catch (error) {
       if (codigoErrorPg(error) === ERRORES_PG.exclusion)
@@ -239,13 +242,9 @@ class OperacionesDrizzle implements OperacionesReserva {
 
   async avisarCancelacion(
     reservaId: string,
-    datos: { devolucion: Devolucion; porAdmin: boolean },
+    datos: { devolucion: Devolucion; motivo: string | null },
   ) {
-    await this.notificador.avisar(this.tx, {
-      tema: TEMAS.reservaCancelada,
-      reservaId,
-      ...datos,
-    });
+    await this.notificador.reservaCancelada(this.tx, reservaId, datos);
     this.avisos++;
   }
 }

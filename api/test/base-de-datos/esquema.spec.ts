@@ -3,11 +3,16 @@ import { eq, is } from 'drizzle-orm';
 import { getTableConfig, PgTable } from 'drizzle-orm/pg-core';
 import { drizzle } from 'drizzle-orm/pglite';
 import * as esquema from '../../src/database/esquema.js';
+import * as esquemaNotificaciones from '../../src/modulos/notificaciones/esquema.js';
 import { crearBaseDePrueba } from '../soporte/base-de-prueba.js';
 
-const tablas = (Object.values(esquema) as unknown[]).filter(
-  (valor): valor is PgTable => is(valor, PgTable),
-);
+// Las tablas compartidas y las que son de un solo módulo.
+const tablas = (
+  [
+    ...Object.values(esquema),
+    ...Object.values(esquemaNotificaciones),
+  ] as unknown[]
+).filter((valor): valor is PgTable => is(valor, PgTable));
 
 /**
  * El esquema de Drizzle se escribe a mano. Estas pruebas fallan si se

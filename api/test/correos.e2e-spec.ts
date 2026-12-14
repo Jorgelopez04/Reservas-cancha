@@ -125,7 +125,9 @@ describe('Correos (e2e)', () => {
 
     // Mientras el relay no corre, el correo solo está en el outbox.
     expect(buzon(ana.email)).toEqual([]);
+    // Cada evento lleva los datos: notificaciones no lee la reserva.
     expect(await mensajesEnOutbox(ana.reserva.id)).toEqual([
+      'reserva.creada',
       'reserva.confirmada',
     ]);
 
@@ -192,11 +194,12 @@ describe('Correos (e2e)', () => {
     ]);
   });
 
-  it('la cancelación del admin lleva su motivo, la confirmación pendiente ya no sale y el reembolso rechazado avisa', async () => {
+  it('la cancelación del admin lleva su motivo, sale después de la confirmación pendiente y el reembolso rechazado avisa', async () => {
     const dani = await reservaPagada('Dani', '2027-03-13', '11:00');
     prueba.pasarela.reembolsosResponden = 'rechazar';
-    // Si la confirmación aún no salió cuando se cancela, ya no sale: el
-    // handler lee la reserva al enviar.
+    // La confirmación aún no salió cuando se cancela. Sale igual, y antes
+    // que la cancelación: consistencia eventual, cada correo cuenta lo que
+    // pasó en su momento.
     await http()
       .post(`/api/reservas/${dani.reserva.id}/cancelar`)
       .set(como(admin.token))
@@ -209,8 +212,12 @@ describe('Correos (e2e)', () => {
     // (otra clave) puede salir antes o después.
     expect(asuntos(dani.email).sort()).toEqual([
       'Tu reembolso tuvo un problema',
+      'Tu reserva está confirmada',
       'Tu reserva fue cancelada',
     ]);
+    expect(
+      asuntos(dani.email).filter((asunto) => asunto.startsWith('Tu reserva')),
+    ).toEqual(['Tu reserva está confirmada', 'Tu reserva fue cancelada']);
     const cancelada = prueba.correos.assertSent({
       to: dani.email,
       subject: 'Tu reserva fue cancelada',
@@ -237,11 +244,13 @@ describe('Correos (e2e)', () => {
   describe('recordatorios', () => {
     const encolar = () => prueba.app.get(Recordatorios).encolar();
 
-    it('pago que vence en 15 minutos: un solo recordatorio, y no sale si ya pagó', async () => {
+    it('pago que vence en 15 minutos: un solo recordatorio', async () => {
       const fer = await prueba.crearUsuario('Fer');
       const sinPagar = await reservar(fer.token, '2027-03-14', '08:00');
-      const gabi = await prueba.crearUsuario('Gabi');
-      const pagara = await reservar(gabi.token, '2027-03-14', '09:00');
+      // La agenda recibe "reserva creada", con los datos, y programa el
+      // aviso. El relay borra del outbox lo que entrega.
+      expect(await mensajesEnOutbox(sinPagar.id)).toEqual(['reserva.creada']);
+      await prueba.entregarCorreos();
 
       // 20 minutos antes de vencer todavía no toca.
       prueba.reloj.fijo = new Date(
@@ -262,27 +271,51 @@ describe('Correos (e2e)', () => {
       expect(asuntos(fer.email)).toEqual([
         'Tu reserva vence pronto: falta el pago',
       ]);
+    });
 
-      // Gabi paga después de encolado el recordatorio, antes de enviarlo.
+    it('pagar anula el recordatorio que no ha salido; el ya encolado sale', async () => {
+      const gabi = await prueba.crearUsuario('Gabi');
+      const pagaTemprano = await reservar(gabi.token, '2027-03-14', '09:00');
+      const pagaTarde = await reservar(gabi.token, '2027-03-14', '10:00');
+      await prueba.entregarCorreos();
+
+      // Paga la primera antes de la hora del aviso: la agenda lo anula.
+      await pagar(gabi.token, pagaTemprano.id);
+      await prueba.entregarCorreos();
       prueba.reloj.fijo = new Date(
-        new Date(pagara.pagoVenceEn).getTime() - 10 * MINUTO,
+        new Date(pagaTemprano.pagoVenceEn).getTime() - 10 * MINUTO,
       );
       await encolar();
-      await pagar(gabi.token, pagara.id);
-      expect(await mensajesEnOutbox(pagara.id)).toEqual([
+      expect(await mensajesEnOutbox(pagaTemprano.id)).toEqual([]);
+
+      // La segunda la paga cuando el aviso ya está en el outbox: sale, y
+      // después la confirmación (los mensajes de una reserva van en orden).
+      prueba.reloj.fijo = new Date(
+        new Date(pagaTarde.pagoVenceEn).getTime() - 10 * MINUTO,
+      );
+      await encolar();
+      await pagar(gabi.token, pagaTarde.id);
+      expect(await mensajesEnOutbox(pagaTarde.id)).toEqual([
         'reserva.recordatorio_pago',
         'reserva.confirmada',
       ]);
-
-      // El handler lee la reserva al enviar: ya está pagada, el
-      // recordatorio no sale.
       await prueba.entregarCorreos();
-      expect(asuntos(gabi.email)).toEqual(['Tu reserva está confirmada']);
+      // La primera, ya confirmada, también recibe el aviso de su turno, que
+      // a esta hora empieza en menos de 2 horas. Ninguna recibe el aviso de
+      // pago después de que la agenda supo del pago.
+      expect(asuntos(gabi.email).sort()).toEqual([
+        'Tu reserva está confirmada',
+        'Tu reserva está confirmada',
+        'Tu reserva vence pronto: falta el pago',
+        'Tu turno empieza en 2 horas',
+      ]);
     });
 
     it('turno que empieza en 2 horas: recordatorio solo para las confirmadas', async () => {
       const hugo = await reservaPagada('Hugo', '2027-03-15', '08:00');
       const inicio = new Date(hugo.reserva.inicio).getTime();
+      // La agenda recibe "reserva confirmada" y programa el aviso.
+      await prueba.entregarCorreos();
 
       prueba.reloj.fijo = new Date(inicio - 3 * HORA);
       await encolar();
@@ -300,8 +333,12 @@ describe('Correos (e2e)', () => {
     it('deuda: aviso al nacer, recordatorio 24 horas antes y correo de la multa', async () => {
       const ivan = await deudaPorDano('Ivan', '13:00', 100_000);
       await prueba.entregarCorreos();
-      const deuda = buzon(ivan.email).at(-1)!;
-      expect(deuda.subject).toBe('Tienes un cobro por un daño');
+      // La confirmación de la reserva y el cobro tienen claves distintas:
+      // pueden salir en cualquier orden.
+      const deuda = prueba.correos.assertSent({
+        to: ivan.email,
+        subject: 'Tienes un cobro por un daño',
+      });
       expect(deuda.text).toContain('Red del arco rota');
       expect(deuda.text).toMatch(/100\.000/);
 
@@ -315,7 +352,9 @@ describe('Correos (e2e)', () => {
       await prueba.app.get(TareasDeudas).aplicarMultas();
       await prueba.entregarCorreos();
 
-      expect(asuntos(ivan.email).slice(-3)).toEqual([
+      expect(
+        asuntos(ivan.email).filter((a) => a !== 'Tu reserva está confirmada'),
+      ).toEqual([
         'Tienes un cobro por un daño',
         'Tu deuda vence en 24 horas',
         'Tu deuda venció: se sumó la multa',

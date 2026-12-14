@@ -204,9 +204,9 @@ El almacenamiento usa `@nestjs/storage` con un disco propio para la API REST de 
 
 Los correos salen con `@nestjs/mail` (transporte de Resend) a través de un outbox transaccional (`@nestjs/outbox`):
 
-1. La transacción que produce el hecho (pago aprobado, cancelación, deuda nueva…) guarda también un mensaje en `nest_outbox.messages`. Si la transacción se revierte, el correo no existe.
-2. El relay de la API revisa el outbox cada 5 segundos (o al instante, cuando una transacción lo despierta) y entrega cada mensaje a su handler en `src/modulos/notificaciones/correos.handler.ts`.
-3. El handler lee los datos frescos y envía el correo. Si algo cambió (el recordatorio de pago llega cuando ya pagó), no lo envía.
+1. La transacción que produce el hecho (pago aprobado, cancelación, deuda nueva…) guarda también un evento en `nest_outbox.messages`, con los datos que necesita el correo: nombre y correo del cliente, cancha, horas, montos (`src/comun/avisos/contrato.ts`). Si la transacción se revierte, el evento no existe.
+2. El relay de la API revisa el outbox cada 5 segundos (o al instante, cuando una transacción lo despierta) y entrega cada evento a sus handlers en `src/modulos/notificaciones/`.
+3. El handler arma el correo solo con los datos del evento: notificaciones no lee las tablas de reservas, pagos ni deudas. Cada correo cuenta lo que pasó en su momento (consistencia eventual, ver `docs/arquitectura-modulos.md`).
 
 | Correo | Cuándo |
 |---|---|
@@ -219,7 +219,7 @@ Los correos salen con `@nestjs/mail` (transporte de Resend) a través de un outb
 | Tu deuda vence en 24 horas | 24 horas antes del vencimiento |
 | Se sumó la multa | La tarea aplica la multa del 20 % |
 
-Los recordatorios los encola una tarea cada minuto. La marca del recordatorio y el mensaje se guardan en la misma transacción, con `skip locked`: aunque corran varias instancias, cada uno sale una vez.
+Los recordatorios viven en la tabla de notificaciones (`notificaciones_recordatorios`). Los eventos los programan (reserva creada, reserva confirmada, deuda creada) y los anulan (pago, cancelación, multa, deuda pagada). Una tarea cada minuto encola los que tocan: la marca y el mensaje se guardan en la misma transacción, con `skip locked`, así que aunque corran varias instancias cada uno sale una vez. Un recordatorio ya encolado sale aunque el pago llegue segundos después.
 
 - **Reintentos.** Un fallo pasajero de Resend (caído, límite de envíos) se reintenta con espera creciente durante más de una hora. Un error permanente, como una dirección inválida, va directo a `nest_outbox.dead_letters`.
 - **Duplicados.** El outbox entrega al menos una vez. El inbox de cada handler y la clave de idempotencia de Resend (el id del mensaje) evitan enviar dos veces el mismo correo.

@@ -1,23 +1,24 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Outbox } from '@nestjs/outbox';
 import { Interval } from '@nestjs/schedule';
 import { RELOJ, type Reloj } from '../../comun/reloj.js';
-import { type Evento, TEMAS } from './eventos.js';
-import { NotificacionesRepositorio } from './notificaciones.repositorio.js';
-import { Notificador } from './notificador.js';
+import type { Transaccion } from '../../database/base-de-datos.js';
+import { TEMAS_RECORDATORIO } from './eventos.js';
+import { RecordatoriosRepositorio } from './recordatorios.repositorio.js';
 
 /**
  * Cada minuto encola los recordatorios que tocan: pago que vence en 15
  * minutos, turno que empieza en 2 horas y deuda que vence en 24 horas. La
  * marca y el mensaje se guardan en la misma transacción: cada recordatorio
- * sale una sola vez.
+ * sale una sola vez. Lee solo la tabla de notificaciones.
  */
 @Injectable()
 export class Recordatorios {
   private readonly logger = new Logger(Recordatorios.name);
 
   constructor(
-    private readonly repositorio: NotificacionesRepositorio,
-    private readonly notificador: Notificador,
+    private readonly repositorio: RecordatoriosRepositorio,
+    private readonly outbox: Outbox<Transaccion>,
     @Inject(RELOJ) private readonly reloj: Reloj,
   ) {}
 
@@ -26,25 +27,19 @@ export class Recordatorios {
     try {
       const ahora = this.reloj.ahora();
       const total = await this.repositorio.enTransaccion(async (tx) => {
-        const tomados = await this.repositorio.tomarRecordatorios(tx, ahora);
-        const eventos: Evento[] = [
-          ...tomados.pagos.map((reservaId) => ({
-            tema: TEMAS.recordatorioPago,
-            reservaId,
+        const tomados = await this.repositorio.tomar(tx, ahora);
+        if (tomados.length === 0) return 0;
+        await this.outbox.add(
+          tx,
+          tomados.map((mensaje) => ({
+            topic: TEMAS_RECORDATORIO[mensaje.tipo],
+            payload: mensaje,
+            key: mensaje.referenciaId,
           })),
-          ...tomados.turnos.map((reservaId) => ({
-            tema: TEMAS.recordatorioTurno,
-            reservaId,
-          })),
-          ...tomados.deudas.map((deudaId) => ({
-            tema: TEMAS.recordatorioDeuda,
-            deudaId,
-          })),
-        ];
-        await this.notificador.avisar(tx, ...eventos);
-        return eventos.length;
+        );
+        return tomados.length;
       });
-      if (total) this.notificador.despertar();
+      if (total) this.outbox.notify();
       return total;
     } catch (error) {
       this.logger.warn(

@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { Notificador } from '../../comun/avisos/notificador.js';
 import { RELOJ, type Reloj } from '../../comun/reloj.js';
 import type { UsuarioAutenticado } from '../auth/index.js';
 import { tienePermiso } from '../permisos/index.js';
@@ -27,6 +28,7 @@ export class DeudasService {
   constructor(
     private readonly repositorio: DeudasRepositorio,
     @Inject(RELOJ) private readonly reloj: Reloj,
+    private readonly notificador: Notificador,
   ) {}
 
   async mias(cliente: UsuarioAutenticado) {
@@ -71,6 +73,7 @@ export class DeudasService {
         porId: admin.id,
         ahora,
       });
+      await this.notificador.deudaPagada(tx, id);
     });
     return this.obtener(admin, id);
   }

@@ -71,6 +71,9 @@ describe('Concurrencia de reservas, pagos, cancelaciones y deudas (Supabase)', (
     if (db) {
       await db.execute(sql`
         delete from nest_outbox.messages where created_at >= ${inicioCorrida}`);
+      await db.execute(sql`
+        delete from notificaciones_recordatorios
+        where creado_en >= ${new Date(inicioCorrida)}`);
       if (canchas.length > 0) {
         // Daños y deudas (paso 9): pagos, deudas y reportes antes que las
         // reservas; las fotos se borran en cascada con su reporte.
@@ -629,22 +632,22 @@ describe('Concurrencia de reservas, pagos, cancelaciones y deudas (Supabase)', (
 
   it('tres pasadas de los recordatorios a la vez encolan cada uno una sola vez', async () => {
     const { reservaId } = await reservaPendiente('Recordar', 800, '16:00');
-    // Como si se hubiera reservado hace una hora y el pago venciera en 10
-    // minutos.
+    // El aviso de pago que programa la agenda, como si el pago venciera en
+    // 10 minutos.
     await db.execute(sql`
-      update reservas
-      set creado_en = now() - interval '1 hour',
-          pago_vence_en = now() + interval '10 minutes'
-      where id = ${reservaId}`);
+      insert into notificaciones_recordatorios
+        (tipo, referencia_id, cliente_nombre, datos, enviar_desde, vigente_hasta)
+      values ('pago', ${reservaId}, 'Recordar', '{"cancha": "-"}'::jsonb,
+              now() - interval '5 minutes', now() + interval '10 minutes')`);
 
     const recordatorios = app.get(Recordatorios);
     await Promise.all([1, 2, 3].map(() => recordatorios.encolar()));
 
     expect(await mensajes(reservaId, 'reserva.recordatorio_pago')).toBe(1);
-    const reserva = await db.execute<{ marcada: boolean }>(sql`
-      select recordatorio_pago_en is not null as marcada
-      from reservas where id = ${reservaId}`);
-    expect(reserva.rows[0].marcada).toBe(true);
+    const recordatorio = await db.execute<{ estado: string }>(sql`
+      select estado from notificaciones_recordatorios
+      where tipo = 'pago' and referencia_id = ${reservaId}`);
+    expect(recordatorio.rows[0].estado).toBe('enviado');
   });
 
   it('8 fotos pedidas a la vez para un reporte: solo entran 5', async () => {

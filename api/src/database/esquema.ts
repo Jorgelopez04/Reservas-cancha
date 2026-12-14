@@ -167,8 +167,6 @@ export const reservas = pgTable('reservas', {
     () => perfiles.id,
   ),
   asistenciaMarcadaEn: marcaDeTiempo('asistencia_marcada_en'),
-  recordatorioPagoEn: marcaDeTiempo('recordatorio_pago_en'),
-  recordatorioTurnoEn: marcaDeTiempo('recordatorio_turno_en'),
   creadoEn: marcaDeTiempo('creado_en').notNull().defaultNow(),
   actualizadoEn: marcaDeTiempo('actualizado_en').notNull().defaultNow(),
 });
@@ -242,7 +240,6 @@ export const deudas = pgTable('deudas', {
   venceEn: marcaDeTiempo('vence_en').notNull(),
   multaAplicadaEn: marcaDeTiempo('multa_aplicada_en'),
   pagadaEn: marcaDeTiempo('pagada_en'),
-  recordatorioEn: marcaDeTiempo('recordatorio_en'),
   creadoEn: marcaDeTiempo('creado_en').notNull().defaultNow(),
 });
 

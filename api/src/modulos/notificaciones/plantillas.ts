@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { html, type Mailable, type SafeHtml } from '@nestjs/mail';
-import type { Devolucion } from './eventos.js';
+import type { Devolucion } from '../../comun/avisos/contrato.js';
 import { formatoFechaHora, formatoHora, formatoPesos } from './formato.js';
 
 /** A quién va el correo. `redirigidoDe`: el destinatario real, en pruebas. */

@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import { RELOJ, type Reloj } from '../../comun/reloj.js';
-import { TEMAS, Notificador } from '../notificaciones/index.js';
+import { Notificador } from '../../comun/avisos/notificador.js';
 import { DanosService } from './danos.service.js';
 import { DeudasRepositorio } from './deudas.repositorio.js';
 
@@ -27,10 +27,7 @@ export class TareasDeudas {
       const ahora = this.reloj.ahora();
       const multadas = await this.deudas.enTransaccion(async (tx) => {
         const ids = await this.deudas.aplicarMultas(tx, ahora);
-        await this.notificador.avisar(
-          tx,
-          ...ids.map((deudaId) => ({ tema: TEMAS.multaAplicada, deudaId })),
-        );
+        await this.notificador.multasAplicadas(tx, ids);
         return ids.length;
       });
       if (multadas) {

@@ -18,7 +18,7 @@ import type { EstadoReporteDano } from '../../database/esquema.js';
 import { ReglaIncumplida } from '../../nucleo/dominio/errores.js';
 import { RELOJ, type Reloj } from '../../comun/reloj.js';
 import type { UsuarioAutenticado } from '../auth/index.js';
-import { TEMAS, Notificador } from '../notificaciones/index.js';
+import { Notificador } from '../../comun/avisos/notificador.js';
 import { tienePermiso } from '../permisos/index.js';
 import { DanosRepositorio, type Foto } from './danos.repositorio.js';
 import {
@@ -228,7 +228,7 @@ export class DanosService {
         monto: valor,
         venceEn: new Date(ahora.getTime() + PLAZO_DEUDA_MS),
       });
-      await this.notificador.avisar(tx, { tema: TEMAS.deudaCreada, deudaId });
+      await this.notificador.deudaCreada(tx, deudaId);
     });
     this.notificador.despertar();
     return this.obtener(admin, id);

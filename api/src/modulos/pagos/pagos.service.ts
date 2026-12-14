@@ -14,7 +14,7 @@ import { ReglaIncumplida } from '../../nucleo/dominio/errores.js';
 import { RELOJ, type Reloj } from '../../comun/reloj.js';
 import type { UsuarioAutenticado } from '../auth/index.js';
 import { decidirPagoDeDeuda, totalDeDeuda } from '../deudas/index.js';
-import { TEMAS, Notificador } from '../notificaciones/index.js';
+import { Notificador } from '../../comun/avisos/notificador.js';
 import { decidirConfirmacion, estadoDePago } from './decision-de-pago.js';
 import type { IniciarPago } from './pagos.schemas.js';
 import {
@@ -335,10 +335,7 @@ export class PagosService {
       }
       // El correo de confirmación existe si y solo si la reserva quedó
       // confirmada: se guarda en esta misma transacción.
-      await this.notificador.avisar(tx, {
-        tema: TEMAS.reservaConfirmada,
-        reservaId: reserva.id,
-      });
+      await this.notificador.reservaConfirmada(tx, reserva.id);
       return 'confirmada';
     });
     if (resultado === 'confirmada') this.notificador.despertar();
@@ -388,6 +385,7 @@ export class PagosService {
           ahora,
           decision.quitarMulta,
         );
+        await this.notificador.deudaPagada(tx, deudaId);
         return 'deuda_pagada';
       }
       await encolarReembolsoDeCobro(tx, pago.id, decision.motivo, ahora);
