@@ -2,7 +2,7 @@
 # CloudFront puede leer el bucket (Origin Access Control). El pipeline sube
 # la compilación de la app.
 
-resource "aws_s3_bucket" "web" {
+resource "aws_s3_bucket" "web" { # NOSONAR: sin logs de acceso a propósito (ver infra/README.md)
   bucket = "reservas-web-${local.cuenta}"
   # Su contenido se vuelve a compilar y subir: se puede borrar con todo.
   force_destroy = true
@@ -60,7 +60,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "web" {
   }
 }
 
-resource "aws_cloudfront_distribution" "web" {
+resource "aws_cloudfront_distribution" "web" { # NOSONAR: sin logs de acceso a propósito (ver infra/README.md)
   enabled             = true
   comment             = "App web de reservas"
   default_root_object = "index.html"

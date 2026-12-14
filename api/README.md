@@ -33,7 +33,7 @@ Con la app corriendo:
 
 - `GET /health`: el proceso está vivo (no consulta la base de datos).
 - `GET /ready`: la app puede atender peticiones (verifica la conexión a la base de datos).
-- `GET /docs`: documentación de la API (Swagger).
+- `GET /docs`: documentación de la API (Swagger). Solo fuera de producción.
 
 ## Pruebas
 
@@ -74,9 +74,18 @@ npx supabase db push --remote=<ref-de-reservas-test>
 - Los permisos de cada rol están en `src/modulos/permisos/permisos.ts`. Una ruta declara lo que pide con `@RequierePermiso(...)`, `@CualquierUsuario()` o `@Public()`; si no declara nada, responde 403.
 - Para dar el primer rol de administrador, ejecuta `supabase/scripts/asignar-admin.sql` en el SQL Editor de Supabase.
 
+## Seguridad
+
+- **Límite de peticiones** (`@nestjs/throttler`): cada usuario puede hacer `LIMITE_PETICIONES_POR_MINUTO` peticiones por minuto a cada ruta (120 por defecto); sin sesión cuenta la IP. Al pasarse, responde 429 con `Retry-After`. Enviar mensajes al asistente tiene un límite más estricto, 10 por minuto, además del límite diario. `/health` y `/ready` no cuentan. Es el último guard global: corre después de la autenticación, así que una petición sin token válido recibe 401 sin contar.
+- Los contadores viven en la memoria de cada instancia. En AWS Lambda cada instancia lleva su propia cuenta: el límite frena ráfagas, no un abuso repartido entre instancias. Para un límite exacto harían falta contadores compartidos (Redis o la base de datos); el límite diario del asistente ya vive en la base.
+- **Encabezados de seguridad** (`helmet`): `X-Content-Type-Options: nosniff`, HSTS, sin `X-Powered-By` y sin iframes. En producción, además, una Content-Security-Policy que no deja cargar nada, porque la API solo responde JSON.
+- **Tamaño del cuerpo**: un JSON de más de 100 kB responde 413. Las fotos no pasan por la API: van directo a Storage con URLs firmadas.
+- **Documentación**: `/docs` (Swagger) solo existe fuera de producción.
+- **Errores**: un error inesperado responde un 500 genérico, sin detalles internos; solo las reglas del negocio (422) y los errores HTTP explican la causa.
+
 ## Endpoints
 
-Todos van con el prefijo `/api` y piden token, salvo `/health` y `/ready`. La documentación completa está en `/docs` (Swagger).
+Todos van con el prefijo `/api` y piden token, salvo `/health` y `/ready`. La documentación completa está en `/docs` (Swagger), fuera de producción.
 
 | Método y ruta | Quién | Qué hace |
 |---|---|---|

@@ -35,7 +35,7 @@ provider "aws" {
 data "aws_caller_identity" "actual" {}
 
 # El número de cuenta hace único el nombre del bucket en todo S3.
-resource "aws_s3_bucket" "estado" {
+resource "aws_s3_bucket" "estado" { # NOSONAR: sin logs de acceso a propósito (ver infra/README.md)
   bucket = "reservas-tfstate-${data.aws_caller_identity.actual.account_id}"
 
   # Borrarlo dejaría a Terraform sin memoria de lo que creó.
