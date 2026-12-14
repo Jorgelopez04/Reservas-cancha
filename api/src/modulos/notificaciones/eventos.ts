@@ -1,4 +1,4 @@
-import type { Devolucion } from '../../nucleo/reservas/puertos.js';
+import type { Devolucion } from '../../nucleo/dominio/devoluciones.js';
 
 export type { Devolucion };
 

@@ -4,16 +4,15 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { UsuarioAutenticado } from '../../modulos/auth/usuario-autenticado.js';
-import { tienePermiso } from '../../modulos/permisos/permisos.js';
-import { DisponibilidadService } from '../disponibilidad/disponibilidad.service.js';
+import type { UsuarioAutenticado } from '../../modulos/auth/index.js';
+import { tienePermiso } from '../../modulos/permisos/index.js';
+import { DisponibilidadService } from '../disponibilidad/index.js';
+import { RELOJ, type Reloj } from '../../comun/reloj.js';
 import {
   CATALOGO_RESERVAS,
   type CatalogoReservas,
   REGISTRO_DE_NEGOCIOS,
-  RELOJ,
-  type Reloj,
-} from '../disponibilidad/puertos.js';
+} from '../disponibilidad/index.js';
 import type { RegistroDeNegocios } from '../dominio/registro-de-negocios.js';
 import { ReglaIncumplida, TurnoOcupado } from '../dominio/errores.js';
 import { fechaLocal, horaLocal } from '../dominio/tiempo.js';

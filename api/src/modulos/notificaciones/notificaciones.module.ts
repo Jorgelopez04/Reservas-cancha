@@ -1,5 +1,4 @@
 import { Global, Module } from '@nestjs/common';
-import { DisponibilidadModule } from '../../nucleo/disponibilidad/disponibilidad.module.js';
 import { CorreosHandler } from './correos.handler.js';
 import { NotificacionesRepositorio } from './notificaciones.repositorio.js';
 import { Notificador } from './notificador.js';
@@ -14,7 +13,6 @@ import { Recordatorios } from './recordatorios.js';
  */
 @Global()
 @Module({
-  imports: [DisponibilidadModule],
   providers: [
     Notificador,
     NotificacionesRepositorio,

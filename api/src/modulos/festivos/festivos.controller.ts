@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { anioActual } from '../../comun/fechas.js';
-import { RequierePermiso } from '../permisos/decoradores.js';
+import { RequierePermiso } from '../permisos/index.js';
 import {
   type ConsultaFestivos,
   consultaFestivosSchema,

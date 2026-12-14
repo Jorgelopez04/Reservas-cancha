@@ -7,9 +7,9 @@ import {
 } from '@nestjs/common';
 import type { EstadoPago } from '../../database/esquema.js';
 import type { Transaccion } from '../../database/base-de-datos.js';
-import { RELOJ, type Reloj } from '../../nucleo/disponibilidad/puertos.js';
-import { TEMAS } from '../notificaciones/eventos.js';
-import { Notificador } from '../notificaciones/notificador.js';
+import { RELOJ, type Reloj } from '../../comun/reloj.js';
+import { TEMAS } from '../notificaciones/index.js';
+import { Notificador } from '../notificaciones/index.js';
 import {
   ErrorPasarela,
   type EstadoReembolso,

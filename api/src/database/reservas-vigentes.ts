@@ -1,5 +1,5 @@
 import { and, eq, gt, inArray, ne, or } from 'drizzle-orm';
-import { ESTADOS_QUE_OCUPAN, reservas } from '../../database/esquema.js';
+import { ESTADOS_QUE_OCUPAN, reservas } from './esquema.js';
 
 /**
  * Reservas que todavía cuentan a futuro: confirmadas, o pendientes de pago

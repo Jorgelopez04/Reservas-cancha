@@ -1,8 +1,8 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
-import { RELOJ, type Reloj } from '../../nucleo/disponibilidad/puertos.js';
-import { TEMAS } from '../notificaciones/eventos.js';
-import { Notificador } from '../notificaciones/notificador.js';
+import { RELOJ, type Reloj } from '../../comun/reloj.js';
+import { TEMAS } from '../notificaciones/index.js';
+import { Notificador } from '../notificaciones/index.js';
 import { DanosService } from './danos.service.js';
 import { DeudasRepositorio } from './deudas.repositorio.js';
 

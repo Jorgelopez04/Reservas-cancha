@@ -51,13 +51,7 @@ export interface CalendarioFestivos {
   esFestivo(fecha: string): Promise<boolean>;
 }
 
-/** La hora actual. Las pruebas la fijan para que el resultado no dependa del día. */
-export interface Reloj {
-  ahora(): Date;
-}
-
 export const CATALOGO_RESERVAS = Symbol('CATALOGO_RESERVAS');
 export const OCUPACIONES_RESERVAS = Symbol('OCUPACIONES_RESERVAS');
 export const CALENDARIO_FESTIVOS = Symbol('CALENDARIO_FESTIVOS');
-export const RELOJ = Symbol('RELOJ');
 export const REGISTRO_DE_NEGOCIOS = Symbol('REGISTRO_DE_NEGOCIOS');

@@ -7,11 +7,9 @@ import {
   crearVerificadorSupabase,
   VERIFICADOR_TOKENS,
 } from './verificador-tokens.js';
-import { YoController } from './yo.controller.js';
 
 /** Validación del JWT emitido por Supabase Auth y carga del perfil. */
 @Module({
-  controllers: [YoController],
   providers: [
     AutenticacionGuard,
     PerfilesRepositorio,

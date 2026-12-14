@@ -1,12 +1,12 @@
 import type { INestApplicationContext } from '@nestjs/common';
 import { OutboxRelay } from '@nestjs/outbox';
 import { AlmacenIdempotencia } from '../database/almacen-idempotencia.js';
-import { TareasDeudas } from '../modulos/deudas/tareas-deudas.js';
-import { SincronizacionFestivos } from '../modulos/festivos/sincronizacion-festivos.js';
-import { Recordatorios } from '../modulos/notificaciones/recordatorios.js';
-import { EjecutorReembolsos } from '../modulos/pagos/ejecutor-reembolsos.js';
-import { AsistenciaAutomatica } from '../nucleo/asistencia/asistencia-automatica.js';
-import { ExpiracionReservas } from '../nucleo/reservas/expiracion-reservas.js';
+import { TareasDeudas } from '../modulos/deudas/index.js';
+import { SincronizacionFestivos } from '../modulos/festivos/index.js';
+import { Recordatorios } from '../modulos/notificaciones/index.js';
+import { EjecutorReembolsos } from '../modulos/pagos/index.js';
+import { AsistenciaAutomatica } from '../nucleo/asistencia/index.js';
+import { ExpiracionReservas } from '../nucleo/reservas/index.js';
 import type { NombreTarea } from './programacion.js';
 
 type Tarea = (app: INestApplicationContext) => Promise<unknown>;

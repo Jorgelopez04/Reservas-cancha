@@ -8,7 +8,7 @@ import {
 } from '@nestjs/outbox';
 import { destinoDeCorreo } from '../../config/correo.js';
 import type { Entorno } from '../../config/entorno.js';
-import { RELOJ, type Reloj } from '../../nucleo/disponibilidad/puertos.js';
+import { RELOJ, type Reloj } from '../../comun/reloj.js';
 import { type PayloadDe, TEMAS } from './eventos.js';
 import { NotificacionesRepositorio } from './notificaciones.repositorio.js';
 import {

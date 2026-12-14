@@ -4,8 +4,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { Rol } from '../../database/esquema.js';
-import { PerfilesRepositorio } from '../auth/perfiles.repositorio.js';
-import type { UsuarioAutenticado } from '../auth/usuario-autenticado.js';
+import { PerfilesRepositorio } from '../auth/index.js';
+import type { UsuarioAutenticado } from '../auth/index.js';
 import type { ConsultaUsuarios } from './usuarios.schemas.js';
 
 @Injectable()

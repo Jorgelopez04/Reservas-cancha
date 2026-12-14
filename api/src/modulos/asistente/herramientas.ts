@@ -2,14 +2,13 @@ import { randomUUID } from 'node:crypto';
 import type Anthropic from '@anthropic-ai/sdk';
 import { HttpException, Inject, Injectable } from '@nestjs/common';
 import { z } from 'zod';
-import { DisponibilidadService } from '../../nucleo/disponibilidad/disponibilidad.service.js';
+import { DisponibilidadService } from '../../nucleo/disponibilidad/index.js';
+import { RELOJ, type Reloj } from '../../comun/reloj.js';
 import {
   CATALOGO_RESERVAS,
   type CatalogoReservas,
   REGISTRO_DE_NEGOCIOS,
-  RELOJ,
-  type Reloj,
-} from '../../nucleo/disponibilidad/puertos.js';
+} from '../../nucleo/disponibilidad/index.js';
 import { ReglaIncumplida } from '../../nucleo/dominio/errores.js';
 import type { RegistroDeNegocios } from '../../nucleo/dominio/registro-de-negocios.js';
 import {
@@ -17,11 +16,11 @@ import {
   fechaLocal,
   horaLocal,
 } from '../../nucleo/dominio/tiempo.js';
-import { SedeService } from '../../nucleo/recursos/sede.service.js';
-import { ReservasService } from '../../nucleo/reservas/reservas.service.js';
-import { TarifasService } from '../../nucleo/tarifas/tarifas.service.js';
-import type { UsuarioAutenticado } from '../auth/usuario-autenticado.js';
-import { FestivosService } from '../festivos/festivos.service.js';
+import { SedeService } from '../../nucleo/recursos/index.js';
+import { ReservasService } from '../../nucleo/reservas/index.js';
+import { TarifasService } from '../../nucleo/tarifas/index.js';
+import type { UsuarioAutenticado } from '../auth/index.js';
+import { FestivosService } from '../festivos/index.js';
 
 /**
  * Lo que el asistente le muestra al cliente como tarjeta. El asistente no

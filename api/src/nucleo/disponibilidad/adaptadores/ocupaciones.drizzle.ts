@@ -4,7 +4,7 @@ import { and, gt, inArray, lt } from 'drizzle-orm';
 import type { BaseDeDatos } from '../../../database/base-de-datos.js';
 import { reservas } from '../../../database/esquema.js';
 import type { Intervalo } from '../../dominio/reglas-de-negocio.js';
-import { reservaQueOcupa } from '../../reservas/reservas-vigentes.js';
+import { reservaQueOcupa } from '../../../database/reservas-vigentes.js';
 import type { OcupacionesReservas } from '../puertos.js';
 
 /** Adaptador de PostgreSQL (Drizzle) para el puerto `OcupacionesReservas`. */

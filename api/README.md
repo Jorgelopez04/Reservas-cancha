@@ -366,28 +366,32 @@ Variables propias de Lambda (las demás son las mismas de siempre):
 
 ```
 evals/                 evaluación del asistente con un modelo real (npm run eval)
-scripts/               empaquetado para AWS Lambda (npm run empaquetar:lambda)
+scripts/               empaquetado para AWS Lambda (npm run empaquetar:lambda) y fronteras entre módulos (npm run modulos)
 src/
 ├── lambda.ts          manejadores de AWS Lambda: http y tareas (lambda/ tiene el adaptador y la lista de tareas)
 ├── config/            variables de entorno validadas con Zod
-├── database/          conexión a PostgreSQL, esquema de Drizzle y almacén de claves de idempotencia
+├── database/          conexión a PostgreSQL, esquema de Drizzle, consultas de reservas vigentes y almacén de claves de idempotencia
 ├── health/            /health y /ready
-├── comun/             utilidades compartidas (fechas, filtro de reglas incumplidas)
+├── comun/             utilidades compartidas (fechas, reloj, filtro de reglas incumplidas, límite de peticiones)
 ├── nucleo/            núcleo genérico
-│   ├── dominio/       reglas puras: tiempo local, tipo de día, turnos, precio y el contrato Strategy
-│   ├── disponibilidad/ casos de uso, puertos y adaptadores (Drizzle, festivos, reloj)
+│   ├── dominio/       reglas puras: tiempo local, tipo de día, turnos, precio, estados de reserva y el contrato Strategy
+│   ├── disponibilidad/ casos de uso, puertos y adaptadores (Drizzle, festivos)
 │   ├── recursos/      sede y canchas
 │   ├── reservas/
 │   ├── asistencia/    agenda del día y marca de asistencia
 │   └── tarifas/       tarifas y alquileres
 ├── negocios/canchas/  reglas de las canchas (implementa el contrato Strategy)
-└── modulos/           auth, permisos, usuarios, festivos, pagos, deudas, notificaciones (correos), asistente (IA)
+└── modulos/           auth, permisos, usuarios (y /yo), festivos, pagos, deudas, notificaciones (correos), asistente (IA)
 ```
+
+### Monolito modular
+
+Cada módulo tiene un `index.ts` con su API pública, y otro módulo solo puede importar desde ahí. `comun`, `config`, `database` y `nucleo/dominio` son el núcleo compartido: los usa cualquiera y no dependen de ningún módulo. `test/arquitectura.spec.ts` verifica esas reglas y que no haya ciclos entre módulos; corre con `npm test`. El diagrama de dependencias y el análisis de qué módulo se podría separar están en [`docs/arquitectura-modulos.md`](../docs/arquitectura-modulos.md); `npm run modulos` lo regenera.
 
 ### Arquitectura del núcleo (hexagonal)
 
 - `nucleo/dominio/` es código puro: no importa Nest ni Drizzle, y se prueba con pruebas unitarias.
-- Los casos de uso (`DisponibilidadService`) piden lo que necesitan por **puertos** (`puertos.ts`): catálogo, ocupaciones, festivos y reloj. Los **adaptadores** (`adaptadores/`) los implementan con PostgreSQL o con otros módulos. En las pruebas se reemplazan, por ejemplo con un reloj fijo.
+- Los casos de uso (`DisponibilidadService`) piden lo que necesitan por **puertos** (`puertos.ts`): catálogo, ocupaciones y festivos; la hora, por el reloj compartido (`comun/reloj.ts`). Los **adaptadores** (`adaptadores/`) los implementan con PostgreSQL o con otros módulos. En las pruebas se reemplazan, por ejemplo con un reloj fijo.
 - Cada negocio implementa `ReglasDeNegocio`, el patrón Strategy. `RegistroDeNegocios` elige la estrategia según `tipos_recurso.negocio`. Para agregar otro negocio se escribe su estrategia y se registra; el núcleo no cambia.
 
 Las decisiones del proyecto y el diagrama de arquitectura están en el README de la raíz del repositorio.

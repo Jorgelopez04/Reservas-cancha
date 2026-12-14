@@ -4,9 +4,9 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { RELOJ, type Reloj } from '../../nucleo/disponibilidad/puertos.js';
-import type { UsuarioAutenticado } from '../auth/usuario-autenticado.js';
-import { tienePermiso } from '../permisos/permisos.js';
+import { RELOJ, type Reloj } from '../../comun/reloj.js';
+import type { UsuarioAutenticado } from '../auth/index.js';
+import { tienePermiso } from '../permisos/index.js';
 import {
   type DeudaConDetalle,
   DeudasRepositorio,

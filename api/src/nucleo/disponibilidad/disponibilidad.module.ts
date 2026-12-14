@@ -1,14 +1,11 @@
 import { Module } from '@nestjs/common';
-import { FestivosModule } from '../../modulos/festivos/festivos.module.js';
-import { CanchasModule } from '../../negocios/canchas/canchas.module.js';
-import { ReglasCanchas } from '../../negocios/canchas/reglas-canchas.js';
+import { FestivosModule } from '../../modulos/festivos/index.js';
+import { CanchasModule } from '../../negocios/canchas/index.js';
+import { ReglasCanchas } from '../../negocios/canchas/index.js';
 import { RegistroDeNegocios } from '../dominio/registro-de-negocios.js';
 import { CatalogoDrizzle } from './adaptadores/catalogo.drizzle.js';
 import { OcupacionesDrizzle } from './adaptadores/ocupaciones.drizzle.js';
-import {
-  CalendarioFestivosAdaptador,
-  RelojDelSistema,
-} from './adaptadores/otros.js';
+import { CalendarioFestivosAdaptador } from './adaptadores/otros.js';
 import { DisponibilidadController } from './disponibilidad.controller.js';
 import { DisponibilidadService } from './disponibilidad.service.js';
 import {
@@ -16,7 +13,6 @@ import {
   CATALOGO_RESERVAS,
   OCUPACIONES_RESERVAS,
   REGISTRO_DE_NEGOCIOS,
-  RELOJ,
 } from './puertos.js';
 
 /**
@@ -32,7 +28,6 @@ import {
     { provide: CATALOGO_RESERVAS, useClass: CatalogoDrizzle },
     { provide: OCUPACIONES_RESERVAS, useClass: OcupacionesDrizzle },
     { provide: CALENDARIO_FESTIVOS, useClass: CalendarioFestivosAdaptador },
-    { provide: RELOJ, useClass: RelojDelSistema },
     {
       provide: REGISTRO_DE_NEGOCIOS,
       inject: [ReglasCanchas],
@@ -43,7 +38,6 @@ import {
     DisponibilidadService,
     CATALOGO_RESERVAS,
     OCUPACIONES_RESERVAS,
-    RELOJ,
     REGISTRO_DE_NEGOCIOS,
   ],
 })

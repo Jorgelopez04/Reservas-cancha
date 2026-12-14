@@ -1,9 +1,9 @@
 import { Body, Controller, HttpCode, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { UsuarioActual } from '../auth/decoradores.js';
-import type { UsuarioAutenticado } from '../auth/usuario-autenticado.js';
-import { RequierePermiso } from '../permisos/decoradores.js';
+import { UsuarioActual } from '../auth/index.js';
+import type { UsuarioAutenticado } from '../auth/index.js';
+import { RequierePermiso } from '../permisos/index.js';
 import {
   type MensajeAsistente,
   mensajeAsistenteSchema,

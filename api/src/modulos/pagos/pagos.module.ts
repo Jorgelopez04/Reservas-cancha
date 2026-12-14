@@ -1,7 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Entorno } from '../../config/entorno.js';
-import { DisponibilidadModule } from '../../nucleo/disponibilidad/disponibilidad.module.js';
 import { PASARELA_DE_PAGOS, type PasarelaDePagos } from './pasarela.js';
 import { PasarelaSimulada } from './pasarela-simulada.js';
 import { PasarelaWompi } from './pasarela-wompi.js';
@@ -18,7 +17,6 @@ import { ReembolsosService } from './reembolsos.service.js';
  * la cola de reembolsos que una tarea envía a la pasarela.
  */
 @Module({
-  imports: [DisponibilidadModule],
   // ReembolsosController va primero: su ruta `reembolsos` no debe caer en `:id`.
   controllers: [ReembolsosController, PagosController],
   providers: [

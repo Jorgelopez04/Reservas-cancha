@@ -30,7 +30,7 @@ import {
   type ModeloAsistente,
   type PedidoAlModelo,
 } from '../../src/modulos/asistente/modelo.js';
-import { RELOJ, type Reloj } from '../../src/nucleo/disponibilidad/puertos.js';
+import { RELOJ, type Reloj } from '../../src/comun/reloj.js';
 import { crearBaseDePrueba } from './base-de-prueba.js';
 import { crearEmisorDeTokens } from './tokens-de-prueba.js';
 

@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { RequierePermiso } from '../../modulos/permisos/decoradores.js';
+import { RequierePermiso } from '../../modulos/permisos/index.js';
 import {
   type ConsultaDisponibilidad,
   consultaDisponibilidadSchema,

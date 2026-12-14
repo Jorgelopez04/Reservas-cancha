@@ -5,8 +5,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { codigoErrorPg, ERRORES_PG } from '../../database/errores.js';
-import type { UsuarioAutenticado } from '../../modulos/auth/usuario-autenticado.js';
-import { tienePermiso } from '../../modulos/permisos/permisos.js';
+import type { UsuarioAutenticado } from '../../modulos/auth/index.js';
+import { tienePermiso } from '../../modulos/permisos/index.js';
 import type {
   ActualizarRecurso,
   ConsultaRecursos,

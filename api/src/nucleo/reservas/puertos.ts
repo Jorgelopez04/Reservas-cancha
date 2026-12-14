@@ -4,7 +4,10 @@
  * operación dentro de una misma transacción.
  */
 import type { EstadoReserva } from '../../database/esquema.js';
+import type { Devolucion, MotivoDevolucion } from '../dominio/devoluciones.js';
 import type { Intervalo } from '../dominio/reglas-de-negocio.js';
+
+export type { Devolucion, MotivoDevolucion };
 
 export interface NuevaReserva extends Intervalo {
   clienteId: string;
@@ -48,12 +51,6 @@ export interface ReservaACancelar extends Intervalo {
   /** `tipos_recurso.negocio`, para elegir sus reglas. */
   negocio: string;
 }
-
-export type MotivoDevolucion = 'cancelada_por_cliente' | 'cancelada_por_admin';
-
-/** Lo que se le devuelve al cliente al cancelar. */
-export type Devolucion =
-  { tipo: 'total'; monto: number } | { tipo: 'ninguna' | 'sin_pago'; monto: 0 };
 
 /** Operaciones que solo tienen sentido dentro de la transacción de reserva. */
 export interface OperacionesReserva {

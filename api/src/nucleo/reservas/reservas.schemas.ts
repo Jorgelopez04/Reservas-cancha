@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { pedirCotizacionSchema } from '../disponibilidad/disponibilidad.schemas.js';
+import { pedirCotizacionSchema } from '../disponibilidad/index.js';
 
 /** Una reserva se pide igual que una cotización. */
 export const crearReservaSchema = pedirCotizacionSchema;

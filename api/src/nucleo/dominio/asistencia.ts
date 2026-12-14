@@ -1,4 +1,4 @@
-import type { EstadoReserva } from '../../database/esquema.js';
+import type { EstadoReserva } from './estados-reserva.js';
 import { ReglaIncumplida } from './errores.js';
 import type { Intervalo } from './reglas-de-negocio.js';
 

@@ -10,9 +10,9 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Entorno } from '../../config/entorno.js';
-import { RELOJ, type Reloj } from '../../nucleo/disponibilidad/puertos.js';
-import { SedeService } from '../../nucleo/recursos/sede.service.js';
-import type { UsuarioAutenticado } from '../auth/usuario-autenticado.js';
+import { RELOJ, type Reloj } from '../../comun/reloj.js';
+import { SedeService } from '../../nucleo/recursos/index.js';
+import type { UsuarioAutenticado } from '../auth/index.js';
 import {
   AsistenteRepositorio,
   ConversacionOcupada,

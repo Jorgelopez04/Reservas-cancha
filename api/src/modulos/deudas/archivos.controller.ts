@@ -3,7 +3,7 @@ import { ApiExcludeController } from '@nestjs/swagger';
 import { receiveSignedUpload, serveSignedUrl, Storage } from '@nestjs/storage';
 import type { Request, Response } from 'express';
 import { DISCO_EVIDENCIAS } from '../../config/almacenamiento.js';
-import { Public } from '../auth/decoradores.js';
+import { Public } from '../auth/index.js';
 
 /**
  * Solo con el almacén local (desarrollo y pruebas): recibe y sirve las

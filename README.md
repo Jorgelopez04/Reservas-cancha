@@ -4,7 +4,7 @@
 
 Plataforma de reservas de escenarios deportivos con asistente de IA. Proyecto de portafolio que trabaja IA aplicada, concurrencia, arquitectura y nube.
 
-> En construcción. Fase actual: **1, reservas con concurrencia resuelta**.
+> En construcción. Fase actual: **4, monolito modular y microservicios**.
 
 ## Estructura del repositorio
 
@@ -14,7 +14,7 @@ Plataforma de reservas de escenarios deportivos con asistente de IA. Proyecto de
 | `supabase/` | Configuración de Supabase y migraciones SQL |
 | `app/` | App multiplataforma en Flutter. Cómo correrla: [`app/README.md`](app/README.md) |
 | `infra/` | Terraform para AWS (fase 3) |
-| `docs/` | Diagramas y capturas. Modelo de datos: [`docs/modelo-de-datos.md`](docs/modelo-de-datos.md) |
+| `docs/` | Diagramas y capturas. Modelo de datos: [`docs/modelo-de-datos.md`](docs/modelo-de-datos.md). Módulos de la API: [`docs/arquitectura-modulos.md`](docs/arquitectura-modulos.md) |
 
 ## Puesta en marcha
 
@@ -55,8 +55,8 @@ Plataforma de reservas de escenarios deportivos con asistente de IA. Proyecto de
 
 1. Reservas con concurrencia resuelta (sin reservas solapadas) y pruebas. **Terminada:** API, app para los tres roles y CI.
 2. Asistente de IA (API de Claude con tool use y servidor MCP) y sus evaluaciones. **Terminada:** el asistente está en la API y en la app del cliente, sus herramientas también se ofrecen por MCP y tiene una evaluación con 22 casos (`npm run eval` en `api/`).
-3. Despliegue en AWS con pipeline, Terraform y seguridad. **En curso:** la API corre en AWS Lambda, con su URL pública y las tareas programadas en EventBridge, y la app web en S3 + CloudFront, todo con Terraform en [`infra/`](infra/README.md), con los secretos en SSM Parameter Store y pensado para costar USD 0. El pipeline valida y escanea la infraestructura en cada PR y despliega por OIDC (apagado hasta tener cuenta de AWS).
-4. Monolito modular y microservicios.
+3. Despliegue en AWS con pipeline, Terraform y seguridad. **En curso:** la API corre en AWS Lambda, con su URL pública y las tareas programadas en EventBridge, y la app web en S3 + CloudFront, todo con Terraform en [`infra/`](infra/README.md), con los secretos en SSM Parameter Store y pensado para costar USD 0. El pipeline valida y escanea la infraestructura en cada PR y despliega por OIDC (apagado hasta tener cuenta de AWS). La API tiene límite de peticiones, encabezados de seguridad y la documentación apagada en producción. Falta solo desplegar.
+4. Monolito modular y microservicios. **En curso:** cada módulo de la API expone una API pública (`index.ts`), sin ciclos entre módulos, y una prueba lo verifica en el CI. El diagrama y el análisis de qué separar primero están en [`docs/arquitectura-modulos.md`](docs/arquitectura-modulos.md).
 
 ## Integración continua
 

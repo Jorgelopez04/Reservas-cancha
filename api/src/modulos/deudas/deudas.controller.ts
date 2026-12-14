@@ -1,8 +1,8 @@
 import { Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { UsuarioActual } from '../auth/decoradores.js';
-import type { UsuarioAutenticado } from '../auth/usuario-autenticado.js';
-import { CualquierUsuario, RequierePermiso } from '../permisos/decoradores.js';
+import { UsuarioActual } from '../auth/index.js';
+import type { UsuarioAutenticado } from '../auth/index.js';
+import { CualquierUsuario, RequierePermiso } from '../permisos/index.js';
 import {
   type ConsultaDeudas,
   consultaDeudasSchema,

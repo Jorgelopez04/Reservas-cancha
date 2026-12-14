@@ -23,6 +23,10 @@ import {
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core';
+import {
+  ESTADOS_RESERVA,
+  type EstadoReserva,
+} from '../nucleo/dominio/estados-reserva.js';
 
 const marcaDeTiempo = (nombre: string) =>
   timestamp(nombre, { withTimezone: true, mode: 'date' });
@@ -36,15 +40,8 @@ export type Rol = (typeof ROLES)[number];
 export const TIPOS_DIA = ['entre_semana', 'fin_de_semana_festivo'] as const;
 export type TipoDia = (typeof TIPOS_DIA)[number];
 
-export const ESTADOS_RESERVA = [
-  'pendiente_pago',
-  'confirmada',
-  'cancelada',
-  'expirada',
-  'asistio',
-  'no_asistio',
-] as const;
-export type EstadoReserva = (typeof ESTADOS_RESERVA)[number];
+// Los estados son del dominio; la base los usa para su enum.
+export { ESTADOS_RESERVA, type EstadoReserva };
 
 /** Estados que ocupan el recurso (los que cubre la restricción EXCLUDE). */
 export const ESTADOS_QUE_OCUPAN: readonly EstadoReserva[] = [

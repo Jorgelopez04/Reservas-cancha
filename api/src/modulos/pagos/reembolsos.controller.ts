@@ -2,7 +2,7 @@ import { Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { ESTADOS_PAGO } from '../../database/esquema.js';
-import { RequierePermiso } from '../permisos/decoradores.js';
+import { RequierePermiso } from '../permisos/index.js';
 import { ReembolsosService } from './reembolsos.service.js';
 
 const filtroReembolsosSchema = z.strictObject({
