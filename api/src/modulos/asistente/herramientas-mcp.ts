@@ -1,7 +1,7 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { type McpContext, Tool } from '@nestjs/mcp';
-import type { UsuarioAutenticado } from '../auth/usuario-autenticado.js';
-import { RequierePermiso } from '../permisos/decoradores.js';
+import type { UsuarioAutenticado } from '../auth/index.js';
+import { RequierePermiso } from '../permisos/index.js';
 import {
   EjecutorDeHerramientas,
   ESQUEMAS_HERRAMIENTAS as E,

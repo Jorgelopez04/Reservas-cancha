@@ -3,7 +3,7 @@ import { InjectDrizzle } from '@nestjs/drizzle';
 import { and, asc, count, eq, or, sql } from 'drizzle-orm';
 import type { BaseDeDatos, Ejecutor } from '../../database/base-de-datos.js';
 import { recursos, reservas, sedes } from '../../database/esquema.js';
-import { reservaVigenteAFuturo } from '../reservas/reservas-vigentes.js';
+import { reservaVigenteAFuturo } from '../../database/reservas-vigentes.js';
 
 const columnas = {
   id: sedes.id,

@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { DisponibilidadModule } from '../disponibilidad/disponibilidad.module.js';
+import { DisponibilidadModule } from '../disponibilidad/index.js';
 import { AlmacenReservasDrizzle } from './adaptadores/almacen.drizzle.js';
 import { ExpiracionReservas } from './expiracion-reservas.js';
 import { ALMACEN_RESERVAS } from './puertos.js';

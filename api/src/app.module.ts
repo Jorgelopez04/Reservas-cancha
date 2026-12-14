@@ -11,31 +11,33 @@ import { ScheduleModule } from '@nestjs/schedule';
 import { StorageModule } from '@nestjs/storage';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { LimitePeticionesGuard } from './comun/limite-peticiones.js';
+import { RelojModule } from './comun/reloj.js';
 import { opcionesDeAlmacenamiento } from './config/almacenamiento.js';
 import { opcionesDeCorreo, opcionesDeOutbox } from './config/correo.js';
 import { type Entorno, esquemaEntorno } from './config/entorno.js';
 import { AlmacenIdempotencia } from './database/almacen-idempotencia.js';
 import type { BaseDeDatos } from './database/base-de-datos.js';
 import { DatabaseModule } from './database/database.module.js';
-import { HealthModule } from './health/health.module.js';
-import { AutenticacionGuard } from './modulos/auth/autenticacion.guard.js';
-import { AuthModule } from './modulos/auth/auth.module.js';
-import type { PeticionConUsuario } from './modulos/auth/usuario-autenticado.js';
-import { AsistenteModule } from './modulos/asistente/asistente.module.js';
-import { DeudasModule } from './modulos/deudas/deudas.module.js';
-import { FestivosModule } from './modulos/festivos/festivos.module.js';
-import { NotificacionesModule } from './modulos/notificaciones/notificaciones.module.js';
-import { PagosModule } from './modulos/pagos/pagos.module.js';
-import { PermisosGuard } from './modulos/permisos/permisos.guard.js';
-import { PermisosModule } from './modulos/permisos/permisos.module.js';
-import { UsuariosModule } from './modulos/usuarios/usuarios.module.js';
-import { CanchasModule } from './negocios/canchas/canchas.module.js';
-import { DisponibilidadModule } from './nucleo/disponibilidad/disponibilidad.module.js';
-import { RecursosModule } from './nucleo/recursos/recursos.module.js';
-import { ReservasModule } from './nucleo/reservas/reservas.module.js';
-import { TarifasModule } from './nucleo/tarifas/tarifas.module.js';
+import { HealthModule } from './health/index.js';
+import {
+  AutenticacionGuard,
+  AuthModule,
+  type PeticionConUsuario,
+} from './modulos/auth/index.js';
+import { AsistenteModule } from './modulos/asistente/index.js';
+import { DeudasModule } from './modulos/deudas/index.js';
+import { FestivosModule } from './modulos/festivos/index.js';
+import { NotificacionesModule } from './modulos/notificaciones/index.js';
+import { PagosModule } from './modulos/pagos/index.js';
+import { PermisosGuard, PermisosModule } from './modulos/permisos/index.js';
+import { UsuariosModule } from './modulos/usuarios/index.js';
+import { CanchasModule } from './negocios/canchas/index.js';
+import { DisponibilidadModule } from './nucleo/disponibilidad/index.js';
+import { RecursosModule } from './nucleo/recursos/index.js';
+import { ReservasModule } from './nucleo/reservas/index.js';
+import { TarifasModule } from './nucleo/tarifas/index.js';
 import { ObserveModule } from './observe.js';
-import { AsistenciaModule } from './nucleo/asistencia/asistencia.module.js';
+import { AsistenciaModule } from './nucleo/asistencia/index.js';
 
 @Module({
   imports: [
@@ -54,6 +56,7 @@ import { AsistenciaModule } from './nucleo/asistencia/asistencia.module.js';
       validationSchema: esquemaEntorno,
     }),
     DatabaseModule,
+    RelojModule,
     HealthModule,
     // Límite de peticiones; el guard está en los providers (ver abajo).
     ThrottlerModule.forRootAsync({

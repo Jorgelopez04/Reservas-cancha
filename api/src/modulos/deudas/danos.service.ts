@@ -16,11 +16,10 @@ import { DISCO_EVIDENCIAS } from '../../config/almacenamiento.js';
 import { codigoErrorPg, ERRORES_PG } from '../../database/errores.js';
 import type { EstadoReporteDano } from '../../database/esquema.js';
 import { ReglaIncumplida } from '../../nucleo/dominio/errores.js';
-import { RELOJ, type Reloj } from '../../nucleo/disponibilidad/puertos.js';
-import type { UsuarioAutenticado } from '../auth/usuario-autenticado.js';
-import { TEMAS } from '../notificaciones/eventos.js';
-import { Notificador } from '../notificaciones/notificador.js';
-import { tienePermiso } from '../permisos/permisos.js';
+import { RELOJ, type Reloj } from '../../comun/reloj.js';
+import type { UsuarioAutenticado } from '../auth/index.js';
+import { TEMAS, Notificador } from '../notificaciones/index.js';
+import { tienePermiso } from '../permisos/index.js';
 import { DanosRepositorio, type Foto } from './danos.repositorio.js';
 import {
   LIMPIEZA_FOTOS_MS,

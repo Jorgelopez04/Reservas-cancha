@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
-import { RELOJ, type Reloj } from '../../nucleo/disponibilidad/puertos.js';
+import { RELOJ, type Reloj } from '../../comun/reloj.js';
 import { type Evento, TEMAS } from './eventos.js';
 import { NotificacionesRepositorio } from './notificaciones.repositorio.js';
 import { Notificador } from './notificador.js';

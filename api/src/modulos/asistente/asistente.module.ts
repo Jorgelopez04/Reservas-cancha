@@ -2,18 +2,18 @@ import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { McpModule } from '@nestjs/mcp';
 import type { Entorno } from '../../config/entorno.js';
-import { DisponibilidadModule } from '../../nucleo/disponibilidad/disponibilidad.module.js';
-import { RecursosModule } from '../../nucleo/recursos/recursos.module.js';
-import { ReservasModule } from '../../nucleo/reservas/reservas.module.js';
-import { TarifasModule } from '../../nucleo/tarifas/tarifas.module.js';
-import { AuthModule } from '../auth/auth.module.js';
-import { Public } from '../auth/decoradores.js';
-import { PerfilesRepositorio } from '../auth/perfiles.repositorio.js';
+import { DisponibilidadModule } from '../../nucleo/disponibilidad/index.js';
+import { RecursosModule } from '../../nucleo/recursos/index.js';
+import { ReservasModule } from '../../nucleo/reservas/index.js';
+import { TarifasModule } from '../../nucleo/tarifas/index.js';
 import {
+  AuthModule,
+  Public,
+  PerfilesRepositorio,
   VERIFICADOR_TOKENS,
   type VerificadorTokens,
-} from '../auth/verificador-tokens.js';
-import { FestivosModule } from '../festivos/festivos.module.js';
+} from '../auth/index.js';
+import { FestivosModule } from '../festivos/index.js';
 import { AsistenteController } from './asistente.controller.js';
 import { AsistenteRepositorio } from './asistente.repositorio.js';
 import { AsistenteService } from './asistente.service.js';

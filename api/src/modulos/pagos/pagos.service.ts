@@ -11,11 +11,10 @@ import { type ResiliencePolicy, ResilienceService } from '@nestjs/resilience';
 import type { MotivoReembolso } from '../../database/esquema.js';
 import { encolarReembolsoDeCobro } from '../../database/reembolsos.js';
 import { ReglaIncumplida } from '../../nucleo/dominio/errores.js';
-import { RELOJ, type Reloj } from '../../nucleo/disponibilidad/puertos.js';
-import type { UsuarioAutenticado } from '../auth/usuario-autenticado.js';
-import { decidirPagoDeDeuda, totalDeDeuda } from '../deudas/reglas-deudas.js';
-import { TEMAS } from '../notificaciones/eventos.js';
-import { Notificador } from '../notificaciones/notificador.js';
+import { RELOJ, type Reloj } from '../../comun/reloj.js';
+import type { UsuarioAutenticado } from '../auth/index.js';
+import { decidirPagoDeDeuda, totalDeDeuda } from '../deudas/index.js';
+import { TEMAS, Notificador } from '../notificaciones/index.js';
 import { decidirConfirmacion, estadoDePago } from './decision-de-pago.js';
 import type { IniciarPago } from './pagos.schemas.js';
 import {

@@ -1,9 +1,13 @@
 import { Body, Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { CualquierUsuario } from '../../modulos/permisos/decoradores.js';
-import { UsuarioActual } from '../../modulos/auth/decoradores.js';
-import type { UsuarioAutenticado } from '../../modulos/auth/usuario-autenticado.js';
-import { RequierePermiso } from '../../modulos/permisos/decoradores.js';
+import {
+  CualquierUsuario,
+  RequierePermiso,
+} from '../../modulos/permisos/index.js';
+import {
+  UsuarioActual,
+  type UsuarioAutenticado,
+} from '../../modulos/auth/index.js';
 import {
   type CancelarReserva,
   cancelarReservaSchema,

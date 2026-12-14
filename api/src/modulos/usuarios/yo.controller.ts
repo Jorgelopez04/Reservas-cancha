@@ -6,11 +6,12 @@ import {
   Patch,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { CualquierUsuario } from '../permisos/decoradores.js';
-import { permisosDe } from '../permisos/permisos.js';
-import { UsuarioActual } from './decoradores.js';
-import { PerfilesRepositorio } from './perfiles.repositorio.js';
-import type { UsuarioAutenticado } from './usuario-autenticado.js';
+import {
+  UsuarioActual,
+  PerfilesRepositorio,
+  type UsuarioAutenticado,
+} from '../auth/index.js';
+import { CualquierUsuario, permisosDe } from '../permisos/index.js';
 import { type ActualizarPerfil, actualizarPerfilSchema } from './yo.schemas.js';
 
 @ApiTags('sesión')

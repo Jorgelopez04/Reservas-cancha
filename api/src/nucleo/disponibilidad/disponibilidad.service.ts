@@ -22,9 +22,8 @@ import {
   OCUPACIONES_RESERVAS,
   type OcupacionesReservas,
   REGISTRO_DE_NEGOCIOS,
-  RELOJ,
-  type Reloj,
 } from './puertos.js';
+import { RELOJ, type Reloj } from '../../comun/reloj.js';
 
 export interface PedidoCotizacion extends Solicitud {
   recursoId: string;

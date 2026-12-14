@@ -1,12 +1,11 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
-import type { UsuarioAutenticado } from '../../modulos/auth/usuario-autenticado.js';
+import type { UsuarioAutenticado } from '../../modulos/auth/index.js';
+import { RELOJ, type Reloj } from '../../comun/reloj.js';
 import {
   CATALOGO_RESERVAS,
   type CatalogoReservas,
   REGISTRO_DE_NEGOCIOS,
-  RELOJ,
-  type Reloj,
-} from '../disponibilidad/puertos.js';
+} from '../disponibilidad/index.js';
 import {
   marcasPosibles,
   validarMarcaDeAsistencia,

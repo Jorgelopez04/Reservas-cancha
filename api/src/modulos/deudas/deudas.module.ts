@@ -1,5 +1,4 @@
 import { Module } from '@nestjs/common';
-import { DisponibilidadModule } from '../../nucleo/disponibilidad/disponibilidad.module.js';
 import { ArchivosController } from './archivos.controller.js';
 import { DanosController } from './danos.controller.js';
 import { DanosRepositorio } from './danos.repositorio.js';
@@ -15,7 +14,6 @@ import { TareasDeudas } from './tareas-deudas.js';
  * reservas; el pago con la pasarela, el módulo de pagos.
  */
 @Module({
-  imports: [DisponibilidadModule],
   controllers: [DanosController, DeudasController, ArchivosController],
   providers: [
     DanosRepositorio,

@@ -1,6 +1,5 @@
 import { type ExecutionContext, Injectable } from '@nestjs/common';
 import { ThrottlerGuard } from '@nestjs/throttler';
-import type { PeticionConUsuario } from '../modulos/auth/usuario-autenticado.js';
 
 /**
  * Límite de peticiones por minuto (@nestjs/throttler). Cuenta por usuario
@@ -27,7 +26,10 @@ export class LimitePeticionesGuard extends ThrottlerGuard {
   protected override getTracker(
     peticion: Record<string, unknown>,
   ): Promise<string> {
-    const { usuario, ip } = peticion as unknown as PeticionConUsuario;
+    const { usuario, ip } = peticion as {
+      usuario?: { id: string };
+      ip?: string;
+    };
     return Promise.resolve(
       usuario ? `usuario:${usuario.id}` : `ip:${ip ?? 'desconocida'}`,
     );

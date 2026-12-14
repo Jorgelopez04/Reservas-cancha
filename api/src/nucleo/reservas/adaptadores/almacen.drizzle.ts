@@ -31,8 +31,7 @@ import {
   anularCobrosPendientes,
   encolarReembolsosDeReserva,
 } from '../../../database/reembolsos.js';
-import { TEMAS } from '../../../modulos/notificaciones/eventos.js';
-import { Notificador } from '../../../modulos/notificaciones/notificador.js';
+import { TEMAS, Notificador } from '../../../modulos/notificaciones/index.js';
 import { TurnoOcupado } from '../../dominio/errores.js';
 import type { Intervalo } from '../../dominio/reglas-de-negocio.js';
 import type {

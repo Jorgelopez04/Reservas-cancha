@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { DisponibilidadModule } from '../disponibilidad/disponibilidad.module.js';
+import { DisponibilidadModule } from '../disponibilidad/index.js';
 import { AsistenciaAutomatica } from './asistencia-automatica.js';
 import { AsistenciaController } from './asistencia.controller.js';
 import { AsistenciaRepositorio } from './asistencia.repositorio.js';
