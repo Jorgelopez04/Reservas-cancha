@@ -195,7 +195,10 @@ export class ReservasService {
             ? { tipo: 'total', monto }
             : { tipo: 'ninguna', monto: 0 };
       // El correo se guarda con la cancelación: o salen los dos o ninguno.
-      await operaciones.avisarCancelacion(id, { devolucion, porAdmin });
+      await operaciones.avisarCancelacion(id, {
+        devolucion,
+        motivo: porAdmin ? motivo : null,
+      });
       return devolucion;
     });
 

@@ -640,18 +640,33 @@ describe('Migración: modelo inicial', () => {
       expect(tablas).toEqual([]);
     });
 
-    it('agrega las marcas de los recordatorios', async () => {
+    it('los recordatorios viven en la tabla de notificaciones, no en reservas ni deudas', async () => {
       const { rows } = await db.query<{ columna: string }>(
         `select table_name || '.' || column_name as columna
          from information_schema.columns
-         where table_schema = 'public' and column_name like 'recordatorio%'
-         order by 1`,
+         where table_schema = 'public' and column_name like 'recordatorio%'`,
       );
-      expect(rows.map((r) => r.columna)).toEqual([
-        'deudas.recordatorio_en',
-        'reservas.recordatorio_pago_en',
-        'reservas.recordatorio_turno_en',
-      ]);
+      expect(rows).toEqual([]);
+    });
+
+    it('un recordatorio por tipo y por reserva o deuda, con su ventana', async () => {
+      const recordatorio = (tipo: string, desde: string, hasta: string) =>
+        db.query(
+          `insert into notificaciones_recordatorios
+             (tipo, referencia_id, cliente_nombre, datos, enviar_desde, vigente_hasta)
+           values ($1, '00000000-0000-0000-0000-000000000001', 'Ana', '{}', $2, $3)`,
+          [tipo, desde, hasta],
+        );
+      await recordatorio('pago', '2027-01-01T10:00Z', '2027-01-01T10:15Z');
+      await expect(
+        recordatorio('pago', '2027-01-01T10:00Z', '2027-01-01T10:15Z'),
+      ).rejects.toThrow(/uno_por_referencia/);
+      await expect(
+        recordatorio('turno', '2027-01-01T10:15Z', '2027-01-01T10:00Z'),
+      ).rejects.toThrow(/ventana_valida/);
+      await expect(
+        recordatorio('otro', '2027-01-01T10:00Z', '2027-01-01T10:15Z'),
+      ).rejects.toThrow(/tipo_valido/);
     });
   });
 

@@ -98,10 +98,13 @@ export interface OperacionesReserva {
     motivo: MotivoDevolucion,
     ahora: Date,
   ): Promise<number>;
-  /** Deja en cola el correo de la cancelación, en esta misma transacción. */
+  /**
+   * Publica la cancelación para notificaciones, en esta misma transacción.
+   * `motivo`: solo cuando cancela el administrador.
+   */
   avisarCancelacion(
     reservaId: string,
-    datos: { devolucion: Devolucion; porAdmin: boolean },
+    datos: { devolucion: Devolucion; motivo: string | null },
   ): Promise<void>;
 }
 

@@ -93,8 +93,8 @@ function crearEscenario(
       pasos.push(`encolarReembolsos:${motivo}`);
       return estado.pagado;
     },
-    avisarCancelacion: async (_id, { devolucion, porAdmin }) =>
-      void pasos.push(`avisar:${devolucion.tipo}${porAdmin ? ':admin' : ''}`),
+    avisarCancelacion: async (_id, { devolucion, motivo }) =>
+      void pasos.push(`avisar:${devolucion.tipo}${motivo ? ':admin' : ''}`),
   };
   const almacen = {
     enTransaccion: (trabajo: (o: OperacionesReserva) => Promise<unknown>) =>

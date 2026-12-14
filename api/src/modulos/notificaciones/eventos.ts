@@ -1,39 +1,27 @@
-import type { Devolucion } from '../../nucleo/dominio/devoluciones.js';
-
-export type { Devolucion };
+import type {
+  Contacto,
+  DeudaEnEvento,
+  ReservaEnEvento,
+} from '../../comun/avisos/contrato.js';
+import type { TipoRecordatorio } from './esquema.js';
 
 /**
- * Hechos que generan un correo. Cada uno se guarda en el outbox dentro de
- * la transacción que lo produce, y un handler envía el correo después. El
- * payload lleva solo ids: el handler lee los datos frescos al enviar.
+ * Mensajes internos de notificaciones: los recordatorios que la tarea de
+ * cada minuto deja en el outbox para que un handler envíe el correo. Los
+ * eventos que llegan del núcleo están en `comun/avisos/contrato.ts`.
  */
-export const TEMAS = {
-  reservaConfirmada: 'reserva.confirmada',
-  reservaCancelada: 'reserva.cancelada',
-  recordatorioPago: 'reserva.recordatorio_pago',
-  recordatorioTurno: 'reserva.recordatorio_turno',
-  reembolsoTerminado: 'reembolso.terminado',
-  deudaCreada: 'deuda.creada',
-  recordatorioDeuda: 'deuda.recordatorio',
-  multaAplicada: 'deuda.multa',
-} as const;
+export const TEMAS_RECORDATORIO = {
+  pago: 'reserva.recordatorio_pago',
+  turno: 'reserva.recordatorio_turno',
+  deuda: 'deuda.recordatorio',
+} as const satisfies Record<TipoRecordatorio, string>;
 
-export type Evento =
-  | { tema: typeof TEMAS.reservaConfirmada; reservaId: string }
-  | {
-      tema: typeof TEMAS.reservaCancelada;
-      reservaId: string;
-      devolucion: Devolucion;
-      porAdmin: boolean;
-    }
-  | { tema: typeof TEMAS.recordatorioPago; reservaId: string }
-  | { tema: typeof TEMAS.recordatorioTurno; reservaId: string }
-  | { tema: typeof TEMAS.reembolsoTerminado; reembolsoId: string }
-  | { tema: typeof TEMAS.deudaCreada; deudaId: string }
-  | { tema: typeof TEMAS.recordatorioDeuda; deudaId: string }
-  | { tema: typeof TEMAS.multaAplicada; deudaId: string };
+/** Lo que guarda un recordatorio y lleva su mensaje. */
+export type DatosRecordatorio =
+  | { tipo: 'pago' | 'turno'; reserva: ReservaEnEvento }
+  | { tipo: 'deuda'; deuda: DeudaEnEvento };
 
-export type PayloadDe<T extends Evento['tema']> = Omit<
-  Extract<Evento, { tema: T }>,
-  'tema'
->;
+export type MensajeRecordatorio = DatosRecordatorio & {
+  referenciaId: string;
+  cliente: Contacto;
+};

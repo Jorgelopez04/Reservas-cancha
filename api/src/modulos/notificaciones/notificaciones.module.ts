@@ -1,25 +1,23 @@
-import { Global, Module } from '@nestjs/common';
+import { Module } from '@nestjs/common';
+import { AgendaHandler } from './agenda.handler.js';
 import { CorreosHandler } from './correos.handler.js';
-import { NotificacionesRepositorio } from './notificaciones.repositorio.js';
-import { Notificador } from './notificador.js';
 import { PLANTILLAS } from './plantillas.js';
+import { RecordatoriosRepositorio } from './recordatorios.repositorio.js';
 import { Recordatorios } from './recordatorios.js';
 
 /**
- * Correos al cliente (Resend). Los módulos que producen un hecho (pagos,
- * reservas, deudas) usan `Notificador` dentro de su transacción; los
- * handlers envían el correo después, desde el outbox. Es global para que
- * cualquier módulo inyecte `Notificador` sin importar este.
+ * Correos al cliente (Resend). Recibe del outbox los eventos que publica
+ * el núcleo (`comun/avisos`), con los datos que necesita, y lleva sus
+ * recordatorios en su propia tabla. No lee tablas de otros módulos y nadie
+ * le inyecta nada: se puede separar como servicio.
  */
-@Global()
 @Module({
   providers: [
-    Notificador,
-    NotificacionesRepositorio,
+    AgendaHandler,
     CorreosHandler,
+    RecordatoriosRepositorio,
     Recordatorios,
     ...PLANTILLAS,
   ],
-  exports: [Notificador],
 })
 export class NotificacionesModule {}

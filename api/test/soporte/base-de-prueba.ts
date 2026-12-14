@@ -37,23 +37,38 @@ const SIMULACION_SUPABASE = `
 
 /**
  * PostgreSQL real dentro del proceso (PGlite, sin Docker ni red) con todas
- * las migraciones aplicadas en orden. Sirve para probar el esquema y sus
+ * las migraciones aplicadas en orden (o hasta antes de `antesDe`). Sirve para probar el esquema y sus
  * restricciones. No sirve para probar concurrencia: PGlite atiende una
  * sola conexión, así que esas pruebas corren contra el proyecto de pruebas
  * de Supabase.
  */
-export async function crearBaseDePrueba(): Promise<PGlite> {
+export async function crearBaseDePrueba(
+  opciones: { antesDe?: string } = {},
+): Promise<PGlite> {
   const db = await PGlite.create({ extensions: { btree_gist } });
   await db.exec(SIMULACION_SUPABASE);
 
-  const migraciones = readdirSync(CARPETA_MIGRACIONES)
-    .filter((archivo) => archivo.endsWith('.sql'))
-    .sort();
-  for (const archivo of migraciones) {
-    await db.exec(readFileSync(join(CARPETA_MIGRACIONES, archivo), 'utf8'));
+  for (const archivo of migraciones()) {
+    if (opciones.antesDe && archivo >= opciones.antesDe) break;
+    await aplicarMigracion(db, archivo);
   }
 
   return db;
+}
+
+/** Los archivos de migración, en orden. */
+export function migraciones(): string[] {
+  return readdirSync(CARPETA_MIGRACIONES)
+    .filter((archivo) => archivo.endsWith('.sql'))
+    .sort();
+}
+
+/**
+ * Aplica una migración. Con `crearBaseDePrueba({ antesDe })` sirve para
+ * probar una migración sobre datos que ya existían.
+ */
+export async function aplicarMigracion(db: PGlite, archivo: string) {
+  await db.exec(readFileSync(join(CARPETA_MIGRACIONES, archivo), 'utf8'));
 }
 
 /** Ejecuta la promesa y devuelve el código de error de PostgreSQL, o null si no falla. */

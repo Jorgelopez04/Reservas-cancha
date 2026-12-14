@@ -214,6 +214,8 @@ describe('Puntos de entrada de AWS Lambda (e2e)', () => {
       expect(
         await TAREAS['expirar-reservas'](prueba.app),
       ).toBeGreaterThanOrEqual(1);
+      // La agenda de notificaciones recibe las reservas creadas.
+      await TAREAS['enviar-correos'](prueba.app);
       await TAREAS['encolar-recordatorios'](prueba.app);
       expect(await TAREAS['enviar-correos'](prueba.app)).toBeGreaterThanOrEqual(
         1,

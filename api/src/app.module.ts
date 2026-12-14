@@ -11,6 +11,7 @@ import { ScheduleModule } from '@nestjs/schedule';
 import { StorageModule } from '@nestjs/storage';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { LimitePeticionesGuard } from './comun/limite-peticiones.js';
+import { AvisosModule } from './comun/avisos/notificador.js';
 import { RelojModule } from './comun/reloj.js';
 import { opcionesDeAlmacenamiento } from './config/almacenamiento.js';
 import { opcionesDeCorreo, opcionesDeOutbox } from './config/correo.js';
@@ -57,6 +58,7 @@ import { AsistenciaModule } from './nucleo/asistencia/index.js';
     }),
     DatabaseModule,
     RelojModule,
+    AvisosModule,
     HealthModule,
     // Límite de peticiones; el guard está en los providers (ver abajo).
     ThrottlerModule.forRootAsync({

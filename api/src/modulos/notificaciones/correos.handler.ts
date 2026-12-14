@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger, type Type } from '@nestjs/common';
+import { Injectable, Logger, type Type } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { type Mailable, Mailer, MailError } from '@nestjs/mail';
 import {
@@ -6,11 +6,17 @@ import {
   OnOutboxMessage,
   type OutboxHandlerContext,
 } from '@nestjs/outbox';
+import {
+  type Contacto,
+  type DeudaEnEvento,
+  type PayloadDe,
+  type ReservaEnEvento,
+  TEMAS,
+} from '../../comun/avisos/contrato.js';
 import { destinoDeCorreo } from '../../config/correo.js';
 import type { Entorno } from '../../config/entorno.js';
-import { RELOJ, type Reloj } from '../../comun/reloj.js';
-import { type PayloadDe, TEMAS } from './eventos.js';
-import { NotificacionesRepositorio } from './notificaciones.repositorio.js';
+import { type MensajeRecordatorio, TEMAS_RECORDATORIO } from './eventos.js';
+import { formatoFechaHora } from './formato.js';
 import {
   type DatosDeuda,
   type DatosReserva,
@@ -24,14 +30,18 @@ import {
   ReservaCanceladaCorreo,
   ReservaConfirmadaCorreo,
 } from './plantillas.js';
-import { formatoFechaHora } from './formato.js';
-
-type Cliente = { nombre: string; email: string | null };
 
 /**
- * Envía los correos que dejan las transacciones en el outbox. Cada handler
- * lee los datos al momento de enviar: si algo cambió (el recordatorio de
- * pago llega cuando ya pagó), el correo no sale.
+ * Envía los correos al cliente. Cada correo se arma solo con los datos que
+ * trae su mensaje: el evento del núcleo (lo que pasó, en el momento en que
+ * pasó) o el recordatorio de la agenda. Notificaciones no lee las tablas
+ * de reservas, pagos ni deudas.
+ *
+ * Consistencia eventual, aceptada a propósito: si se paga y se cancela en
+ * el mismo instante, al cliente le llegan la confirmación y después la
+ * cancelación; los dos correos dicen la verdad del momento en que
+ * ocurrieron. Un recordatorio ya encolado sale aunque el pago llegue
+ * segundos después.
  *
  * El outbox entrega al menos una vez. El inbox de cada consumidor y la
  * clave de idempotencia de Resend (el id del mensaje) evitan duplicados.
@@ -44,21 +54,17 @@ export class CorreosHandler {
 
   constructor(
     private readonly mailer: Mailer,
-    private readonly repositorio: NotificacionesRepositorio,
     private readonly config: ConfigService<Entorno, true>,
-    @Inject(RELOJ) private readonly reloj: Reloj,
   ) {}
 
   @OnOutboxMessage(TEMAS.reservaConfirmada, {
     consumer: 'correo-reserva-confirmada',
   })
   async reservaConfirmada(
-    { reservaId }: PayloadDe<typeof TEMAS.reservaConfirmada>,
+    { cliente, reserva }: PayloadDe<typeof TEMAS.reservaConfirmada>,
     ctx: OutboxHandlerContext,
   ) {
-    const reserva = await this.repositorio.reserva(reservaId);
-    if (reserva?.estado !== 'confirmada') return;
-    await this.enviar(ctx, reserva, ReservaConfirmadaCorreo, (para) => ({
+    await this.enviar(ctx, cliente, ReservaConfirmadaCorreo, (para) => ({
       para,
       reserva: datosReserva(reserva),
     }));
@@ -69,135 +75,118 @@ export class CorreosHandler {
   })
   async reservaCancelada(
     {
-      reservaId,
+      cliente,
+      reserva,
       devolucion,
-      porAdmin,
+      motivo,
     }: PayloadDe<typeof TEMAS.reservaCancelada>,
     ctx: OutboxHandlerContext,
   ) {
-    const reserva = await this.repositorio.reserva(reservaId);
-    if (!reserva) return;
-    await this.enviar(ctx, reserva, ReservaCanceladaCorreo, (para) => ({
+    await this.enviar(ctx, cliente, ReservaCanceladaCorreo, (para) => ({
       para,
       reserva: datosReserva(reserva),
       devolucion,
-      motivo: porAdmin ? reserva.motivoCancelacion : null,
+      motivo,
     }));
   }
 
-  @OnOutboxMessage(TEMAS.recordatorioPago, {
+  @OnOutboxMessage(TEMAS_RECORDATORIO.pago, {
     consumer: 'correo-recordatorio-pago',
   })
   async recordatorioPago(
-    { reservaId }: PayloadDe<typeof TEMAS.recordatorioPago>,
+    mensaje: MensajeRecordatorio,
     ctx: OutboxHandlerContext,
   ) {
-    const reserva = await this.repositorio.reserva(reservaId);
-    const venceEn = reserva?.pagoVenceEn;
-    if (
-      reserva?.estado !== 'pendiente_pago' ||
-      !venceEn ||
-      venceEn <= this.reloj.ahora()
-    ) {
-      return;
-    }
-    await this.enviar(ctx, reserva, RecordatorioPagoCorreo, (para) => ({
+    if (mensaje.tipo !== 'pago' || !mensaje.reserva.pagoVenceEn) return;
+    const venceEn = new Date(mensaje.reserva.pagoVenceEn);
+    await this.enviar(ctx, mensaje.cliente, RecordatorioPagoCorreo, (para) => ({
       para,
-      reserva: datosReserva(reserva),
+      reserva: datosReserva(mensaje.reserva),
       venceEn,
     }));
   }
 
-  @OnOutboxMessage(TEMAS.recordatorioTurno, {
+  @OnOutboxMessage(TEMAS_RECORDATORIO.turno, {
     consumer: 'correo-recordatorio-turno',
   })
   async recordatorioTurno(
-    { reservaId }: PayloadDe<typeof TEMAS.recordatorioTurno>,
+    mensaje: MensajeRecordatorio,
     ctx: OutboxHandlerContext,
   ) {
-    const reserva = await this.repositorio.reserva(reservaId);
-    if (
-      reserva?.estado !== 'confirmada' ||
-      reserva.inicio <= this.reloj.ahora()
-    )
-      return;
-    await this.enviar(ctx, reserva, RecordatorioTurnoCorreo, (para) => ({
-      para,
-      reserva: datosReserva(reserva),
-    }));
+    if (mensaje.tipo !== 'turno') return;
+    await this.enviar(
+      ctx,
+      mensaje.cliente,
+      RecordatorioTurnoCorreo,
+      (para) => ({
+        para,
+        reserva: datosReserva(mensaje.reserva),
+      }),
+    );
   }
 
   @OnOutboxMessage(TEMAS.reembolsoTerminado, {
     consumer: 'correo-reembolso',
   })
   async reembolsoTerminado(
-    { reembolsoId }: PayloadDe<typeof TEMAS.reembolsoTerminado>,
+    {
+      cliente,
+      monto,
+      aprobado,
+      reserva,
+      esDeuda,
+    }: PayloadDe<typeof TEMAS.reembolsoTerminado>,
     ctx: OutboxHandlerContext,
   ) {
-    const reembolso = await this.repositorio.reembolso(reembolsoId);
-    if (
-      !reembolso ||
-      (reembolso.estado !== 'aprobado' && reembolso.estado !== 'rechazado')
-    ) {
-      return;
-    }
-    const concepto =
-      reembolso.inicio && reembolso.cancha && reembolso.zona
-        ? `tu reserva de ${reembolso.cancha} del ${formatoFechaHora(reembolso.inicio, reembolso.zona)}`
-        : reembolso.esDeuda
-          ? 'un pago de tu deuda que no se pudo aplicar'
-          : 'un pago';
-    await this.enviar(ctx, reembolso, ReembolsoCorreo, (para) => ({
+    const concepto = reserva
+      ? `tu reserva de ${reserva.cancha} del ${formatoFechaHora(new Date(reserva.inicio), reserva.zona)}`
+      : esDeuda
+        ? 'un pago de tu deuda que no se pudo aplicar'
+        : 'un pago';
+    await this.enviar(ctx, cliente, ReembolsoCorreo, (para) => ({
       para,
-      monto: reembolso.monto,
-      aprobado: reembolso.estado === 'aprobado',
+      monto,
+      aprobado,
       concepto,
     }));
   }
 
   @OnOutboxMessage(TEMAS.deudaCreada, { consumer: 'correo-deuda-creada' })
   async deudaCreada(
-    { deudaId }: PayloadDe<typeof TEMAS.deudaCreada>,
+    { cliente, deuda }: PayloadDe<typeof TEMAS.deudaCreada>,
     ctx: OutboxHandlerContext,
   ) {
-    const deuda = await this.repositorio.deuda(deudaId);
-    if (!deuda || deuda.pagadaEn) return;
-    await this.enviar(ctx, deuda, DeudaCreadaCorreo, (para) => ({
+    await this.enviar(ctx, cliente, DeudaCreadaCorreo, (para) => ({
       para,
       deuda: datosDeuda(deuda),
     }));
   }
 
-  @OnOutboxMessage(TEMAS.recordatorioDeuda, {
+  @OnOutboxMessage(TEMAS_RECORDATORIO.deuda, {
     consumer: 'correo-recordatorio-deuda',
   })
   async recordatorioDeuda(
-    { deudaId }: PayloadDe<typeof TEMAS.recordatorioDeuda>,
+    mensaje: MensajeRecordatorio,
     ctx: OutboxHandlerContext,
   ) {
-    const deuda = await this.repositorio.deuda(deudaId);
-    if (
-      !deuda ||
-      deuda.pagadaEn ||
-      deuda.multaAplicadaEn ||
-      deuda.venceEn <= this.reloj.ahora()
-    ) {
-      return;
-    }
-    await this.enviar(ctx, deuda, RecordatorioDeudaCorreo, (para) => ({
-      para,
-      deuda: datosDeuda(deuda),
-    }));
+    if (mensaje.tipo !== 'deuda') return;
+    await this.enviar(
+      ctx,
+      mensaje.cliente,
+      RecordatorioDeudaCorreo,
+      (para) => ({
+        para,
+        deuda: datosDeuda(mensaje.deuda),
+      }),
+    );
   }
 
   @OnOutboxMessage(TEMAS.multaAplicada, { consumer: 'correo-multa' })
   async multaAplicada(
-    { deudaId }: PayloadDe<typeof TEMAS.multaAplicada>,
+    { cliente, deuda }: PayloadDe<typeof TEMAS.multaAplicada>,
     ctx: OutboxHandlerContext,
   ) {
-    const deuda = await this.repositorio.deuda(deudaId);
-    if (!deuda || deuda.pagadaEn || !deuda.multaAplicadaEn) return;
-    await this.enviar(ctx, deuda, MultaAplicadaCorreo, (para) => ({
+    await this.enviar(ctx, cliente, MultaAplicadaCorreo, (para) => ({
       para,
       deuda: datosDeuda(deuda),
     }));
@@ -205,7 +194,7 @@ export class CorreosHandler {
 
   private async enviar<M extends Mailable<any>>(
     ctx: OutboxHandlerContext,
-    cliente: Cliente,
+    cliente: Contacto,
     correo: Type<M>,
     datos: (para: Destinatario) => Parameters<M['render']>[0],
   ) {
@@ -237,31 +226,18 @@ export class CorreosHandler {
   }
 }
 
-type FilaReserva = NonNullable<
-  Awaited<ReturnType<NotificacionesRepositorio['reserva']>>
->;
-type FilaDeuda = NonNullable<
-  Awaited<ReturnType<NotificacionesRepositorio['deuda']>>
->;
-
-function datosReserva(fila: FilaReserva): DatosReserva {
+/** Del evento (fechas en texto ISO) a lo que pinta la plantilla. */
+function datosReserva(reserva: ReservaEnEvento): DatosReserva {
   return {
-    cancha: fila.cancha,
-    deporte: fila.deporte,
-    inicio: fila.inicio,
-    fin: fila.fin,
-    total: fila.total ?? 0,
-    zona: fila.zona,
+    cancha: reserva.cancha,
+    deporte: reserva.deporte,
+    inicio: new Date(reserva.inicio),
+    fin: new Date(reserva.fin),
+    total: reserva.total,
+    zona: reserva.zona,
   };
 }
 
-function datosDeuda(fila: FilaDeuda): DatosDeuda {
-  return {
-    descripcion: fila.descripcion,
-    cancha: fila.cancha,
-    monto: fila.monto,
-    multa: fila.multa,
-    venceEn: fila.venceEn,
-    zona: fila.zona,
-  };
+function datosDeuda(deuda: DeudaEnEvento): DatosDeuda {
+  return { ...deuda, venceEn: new Date(deuda.venceEn) };
 }

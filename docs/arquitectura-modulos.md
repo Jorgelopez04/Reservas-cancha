@@ -35,7 +35,6 @@ flowchart LR
     modulos_auth["auth"]
     modulos_deudas["deudas"]
     modulos_festivos["festivos"]
-    modulos_notificaciones["notificaciones"]
     modulos_pagos["pagos"]
     modulos_permisos["permisos"]
     modulos_usuarios["usuarios"]
@@ -60,12 +59,10 @@ flowchart LR
   modulos_asistente --> nucleo_reservas
   modulos_asistente --> nucleo_tarifas
   modulos_deudas --> modulos_auth
-  modulos_deudas --> modulos_notificaciones
   modulos_deudas --> modulos_permisos
   modulos_festivos --> modulos_permisos
   modulos_pagos --> modulos_auth
   modulos_pagos --> modulos_deudas
-  modulos_pagos --> modulos_notificaciones
   modulos_pagos --> modulos_permisos
   modulos_permisos --> modulos_auth
   modulos_usuarios --> modulos_auth
@@ -79,7 +76,6 @@ flowchart LR
   nucleo_recursos --> modulos_auth
   nucleo_recursos --> modulos_permisos
   nucleo_reservas --> modulos_auth
-  nucleo_reservas --> modulos_notificaciones
   nucleo_reservas --> modulos_permisos
   nucleo_reservas --> nucleo_disponibilidad
   nucleo_tarifas --> modulos_auth
@@ -104,25 +100,39 @@ Los módulos ya no se acoplan por código, pero todos usan una sola base. Para s
 
 | Tabla | La escriben | La leen además |
 |---|---|---|
-| `reservas` | reservas, pagos, deudas, asistencia, notificaciones | disponibilidad, recursos |
+| `reservas` | reservas, pagos, deudas, asistencia | disponibilidad, recursos, avisos |
 | `reserva_alquileres` | reservas | ninguno |
-| `deudas` | deudas, pagos, notificaciones | reservas |
-| `pagos` | pagos, deudas | notificaciones |
-| `perfiles` | autenticación | asistencia, deudas, notificaciones, reservas |
-| `recursos`, `sedes` | recursos | disponibilidad, reservas, pagos, deudas, asistencia, notificaciones |
+| `deudas` | deudas, pagos | reservas, avisos |
+| `pagos` | pagos, deudas | avisos |
+| `perfiles` | autenticación | asistencia, deudas, reservas, avisos |
+| `recursos`, `sedes` | recursos | disponibilidad, reservas, pagos, deudas, asistencia, avisos |
 | `tarifas`, `catalogo_alquiler` | tarifas | disponibilidad, reservas |
-| `reportes_dano`, `evidencias_dano` | deudas | notificaciones |
+| `reportes_dano`, `evidencias_dano` | deudas | avisos |
 | `festivos` | festivos | ninguno (los demás pasan por su servicio) |
 | `asistente_conversaciones`, `asistente_mensajes` | asistente | ninguno |
+| `notificaciones_recordatorios` | notificaciones | ninguno |
 
-`reservas` es el centro: cinco módulos cambian su estado. Notificaciones escribe en `reservas` y `deudas` solo para marcar qué recordatorios ya mandó.
+`reservas` es el centro: cuatro módulos cambian su estado. "Avisos" es el `Notificador` del núcleo compartido (`comun/avisos`): lee esas tablas dentro de la transacción del hecho para armar el evento. Notificaciones ya no lee ni escribe ninguna tabla ajena.
 
 ## Candidatos a microservicio
 
 | Módulo | A favor | En contra |
 |---|---|---|
-| Notificaciones | Ya recibe sus correos por el outbox (eventos guardados en la misma transacción), así que el resto no espera por él | Lee seis tablas para armar los recordatorios y marca los enviados en `reservas` y `deudas` |
+| Notificaciones | Autosuficiente desde el paso 22: recibe eventos con datos por el outbox, tiene su propia tabla y nadie depende de él | Lo que se separa es el transporte: el outbox entrega en el mismo proceso, y como servicio los eventos tendrían que viajar por red |
 | Asistente de IA | Sus tablas son solo suyas; se escala y se cobra distinto (llama a la API de Claude) | Usa en proceso los servicios de seis módulos: como servicio aparte, cada herramienta sería una llamada por red a la API |
 | Festivos | Aislado: sus tablas son suyas y los demás lo usan por su servicio | Es muy pequeño; separarlo enseña poco |
 
-La elección es el siguiente paso.
+Se eligió notificaciones: el paso 22 lo dejó autosuficiente dentro del monolito, y el paso 23 lo saca a su propio proceso.
+
+## Notificaciones autosuficiente (paso 22)
+
+Antes, cada correo volvía a leer la reserva o la deuda justo antes de enviarse, y los recordatorios se marcaban en `reservas` y `deudas`. Para eso notificaciones leía seis tablas ajenas y escribía en dos. Ahora:
+
+- **Los eventos llevan los datos.** `comun/avisos/contrato.ts` es el contrato: cada evento (`reserva.creada`, `reserva.confirmada`, `reserva.cancelada`, `reembolso.terminado`, `deuda.creada`, `deuda.multa`, `deuda.pagada`) trae el nombre y el correo del cliente, la cancha, las horas y los montos del momento en que ocurrió. Las fechas viajan como texto ISO 8601.
+- **Publica el que produce el hecho.** El `Notificador` (`comun/avisos/notificador.ts`) es parte del monolito: lee los datos dentro de la transacción del hecho (`database/datos-de-avisos.ts`) y deja el evento en el outbox. Si la transacción se revierte, el evento no existe.
+- **Notificaciones tiene su agenda.** `AgendaHandler` programa y anula recordatorios en `notificaciones_recordatorios` según los eventos: una reserva creada programa el aviso de pago, una confirmada lo anula y programa el del turno, una cancelación anula los dos; igual con las deudas. La tarea de cada minuto toma los que tocan y los encola.
+- **Nadie depende de notificaciones.** No exporta servicios; los productores solo conocen `comun/avisos`. En el diagrama ya no le llega ninguna flecha.
+
+**Consistencia eventual, aceptada a propósito.** Cada correo cuenta lo que pasó en su momento. Si se paga y el administrador cancela segundos después, al cliente le llegan la confirmación y después la cancelación (los eventos de una misma reserva salen en orden). Un recordatorio de pago ya encolado sale aunque el pago llegue segundos después; uno que todavía no se encolaba se anula. Es el comportamiento normal de un sistema por eventos, y es lo que permite separarlo sin que dependa de que el monolito responda.
+
+**El contrato es público.** Cambiar la forma de un evento obliga a actualizar juntos al que lo publica y al que lo consume. Agregar un campo opcional no rompe a nadie.
