@@ -33,6 +33,10 @@ android {
             // R8 reduce y ofusca el código Java/Kotlin del APK de release.
             isMinifyEnabled = true
             isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 }
