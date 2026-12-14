@@ -14,8 +14,7 @@ import { ReglaIncumplida } from '../../nucleo/dominio/errores.js';
 import { RELOJ, type Reloj } from '../../comun/reloj.js';
 import type { UsuarioAutenticado } from '../auth/index.js';
 import { decidirPagoDeDeuda, totalDeDeuda } from '../deudas/index.js';
-import { TEMAS } from '../notificaciones/index.js';
-import { Notificador } from '../notificaciones/index.js';
+import { TEMAS, Notificador } from '../notificaciones/index.js';
 import { decidirConfirmacion, estadoDePago } from './decision-de-pago.js';
 import type { IniciarPago } from './pagos.schemas.js';
 import {

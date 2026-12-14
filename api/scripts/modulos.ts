@@ -26,7 +26,10 @@ export const NUCLEO_COMPARTIDO = [
 ] as const;
 
 /** La raíz de composición: arma la app con los módulos. */
-const APLICACION = ['(raíz)', 'lambda'];
+const APLICACION = new Set(['(raíz)', 'lambda']);
+
+/** Orden alfabético estable, igual en cualquier entorno. */
+const alfabetico = (a: string, b: string) => a.localeCompare(b);
 
 export interface Dependencia {
   desde: string;
@@ -57,7 +60,7 @@ export function moduloDe(archivo: string): string {
 
 const esCompartido = (modulo: string) =>
   (NUCLEO_COMPARTIDO as readonly string[]).includes(modulo);
-const esAplicacion = (modulo: string) => APLICACION.includes(modulo);
+const esAplicacion = (modulo: string) => APLICACION.has(modulo);
 
 function archivosTs(carpeta: string): string[] {
   // Ordenados: el resultado no depende del sistema de archivos.
@@ -125,7 +128,7 @@ export function analizar(src: string): Analisis {
   }
   violaciones.push(...ciclos(dependencias));
 
-  return { modulos: [...modulos].sort(), dependencias, violaciones };
+  return { modulos: [...modulos].sort(alfabetico), dependencias, violaciones };
 }
 
 /** Ciclos entre módulos (sin contar el núcleo compartido ni la aplicación). */
@@ -144,7 +147,7 @@ function ciclos(dependencias: Dependencia[]): string[] {
     if (i >= 0) {
       const ciclo = camino.slice(i);
       // El mismo ciclo empieza en cualquiera de sus módulos: se normaliza.
-      const inicio = ciclo.indexOf([...ciclo].sort()[0]);
+      const inicio = ciclo.indexOf([...ciclo].sort(alfabetico)[0]);
       const normal = [...ciclo.slice(inicio), ...ciclo.slice(0, inicio)];
       encontrados.add(`ciclo: ${[...normal, normal[0]].join(' -> ')}`);
       return;
@@ -154,7 +157,7 @@ function ciclos(dependencias: Dependencia[]): string[] {
     }
   };
   for (const modulo of grafo.keys()) visitar(modulo, []);
-  return [...encontrados].sort();
+  return [...encontrados].sort(alfabetico);
 }
 
 /** Grafo de módulos en Mermaid, sin el núcleo compartido (lo usan todos). */
@@ -177,16 +180,20 @@ export function diagrama({ dependencias }: Analisis): string {
   }
   const lineas = ['flowchart LR'];
   for (const [prefijo, titulo] of Object.entries(grupos)) {
-    const del = [...usados].filter((m) => m.startsWith(`${prefijo}/`)).sort();
+    const del = [...usados]
+      .filter((m) => m.startsWith(`${prefijo}/`))
+      .sort(alfabetico);
     if (del.length === 0) continue;
     lineas.push(`  subgraph ${prefijo}["${titulo}"]`);
     for (const m of del) lineas.push(`    ${nodo(m)}["${etiqueta(m)}"]`);
     lineas.push('  end');
   }
-  for (const m of [...usados].filter((m) => !m.includes('/')).sort()) {
+  for (const m of [...usados]
+    .filter((m) => !m.includes('/'))
+    .sort(alfabetico)) {
     lineas.push(`  ${nodo(m)}["${m}"]`);
   }
-  lineas.push(...[...aristas].sort());
+  lineas.push(...[...aristas].sort(alfabetico));
   return lineas.join('\n');
 }
 

@@ -2,8 +2,7 @@ import type { AuthInfo } from '@modelcontextprotocol/server';
 import { UnauthorizedException } from '@nestjs/common';
 import type { McpTokenVerifier } from '@nestjs/mcp';
 import { decodeJwt } from 'jose';
-import type { PerfilesRepositorio } from '../auth/index.js';
-import type { VerificadorTokens } from '../auth/index.js';
+import type { PerfilesRepositorio, VerificadorTokens } from '../auth/index.js';
 import { permisosDe } from '../permisos/index.js';
 
 /**

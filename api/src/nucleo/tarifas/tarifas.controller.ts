@@ -1,7 +1,9 @@
 import { Body, Controller, Get, Param, Patch, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { UsuarioActual } from '../../modulos/auth/index.js';
-import type { UsuarioAutenticado } from '../../modulos/auth/index.js';
+import {
+  UsuarioActual,
+  type UsuarioAutenticado,
+} from '../../modulos/auth/index.js';
 import { RequierePermiso } from '../../modulos/permisos/index.js';
 import {
   type ActualizarAlquiler,

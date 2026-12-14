@@ -19,16 +19,17 @@ import { AlmacenIdempotencia } from './database/almacen-idempotencia.js';
 import type { BaseDeDatos } from './database/base-de-datos.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/index.js';
-import { AutenticacionGuard } from './modulos/auth/index.js';
-import { AuthModule } from './modulos/auth/index.js';
-import type { PeticionConUsuario } from './modulos/auth/index.js';
+import {
+  AutenticacionGuard,
+  AuthModule,
+  type PeticionConUsuario,
+} from './modulos/auth/index.js';
 import { AsistenteModule } from './modulos/asistente/index.js';
 import { DeudasModule } from './modulos/deudas/index.js';
 import { FestivosModule } from './modulos/festivos/index.js';
 import { NotificacionesModule } from './modulos/notificaciones/index.js';
 import { PagosModule } from './modulos/pagos/index.js';
-import { PermisosGuard } from './modulos/permisos/index.js';
-import { PermisosModule } from './modulos/permisos/index.js';
+import { PermisosGuard, PermisosModule } from './modulos/permisos/index.js';
 import { UsuariosModule } from './modulos/usuarios/index.js';
 import { CanchasModule } from './negocios/canchas/index.js';
 import { DisponibilidadModule } from './nucleo/disponibilidad/index.js';

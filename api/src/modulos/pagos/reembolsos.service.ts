@@ -8,8 +8,7 @@ import {
 import type { EstadoPago } from '../../database/esquema.js';
 import type { Transaccion } from '../../database/base-de-datos.js';
 import { RELOJ, type Reloj } from '../../comun/reloj.js';
-import { TEMAS } from '../notificaciones/index.js';
-import { Notificador } from '../notificaciones/index.js';
+import { TEMAS, Notificador } from '../notificaciones/index.js';
 import {
   ErrorPasarela,
   type EstadoReembolso,

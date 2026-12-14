@@ -1,7 +1,6 @@
 import { Module } from '@nestjs/common';
 import { FestivosModule } from '../../modulos/festivos/index.js';
-import { CanchasModule } from '../../negocios/canchas/index.js';
-import { ReglasCanchas } from '../../negocios/canchas/index.js';
+import { CanchasModule, ReglasCanchas } from '../../negocios/canchas/index.js';
 import { RegistroDeNegocios } from '../dominio/registro-de-negocios.js';
 import { CatalogoDrizzle } from './adaptadores/catalogo.drizzle.js';
 import { OcupacionesDrizzle } from './adaptadores/ocupaciones.drizzle.js';

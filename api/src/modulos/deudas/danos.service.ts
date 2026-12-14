@@ -18,8 +18,7 @@ import type { EstadoReporteDano } from '../../database/esquema.js';
 import { ReglaIncumplida } from '../../nucleo/dominio/errores.js';
 import { RELOJ, type Reloj } from '../../comun/reloj.js';
 import type { UsuarioAutenticado } from '../auth/index.js';
-import { TEMAS } from '../notificaciones/index.js';
-import { Notificador } from '../notificaciones/index.js';
+import { TEMAS, Notificador } from '../notificaciones/index.js';
 import { tienePermiso } from '../permisos/index.js';
 import { DanosRepositorio, type Foto } from './danos.repositorio.js';
 import {

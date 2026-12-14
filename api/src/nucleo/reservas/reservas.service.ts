@@ -6,13 +6,13 @@ import {
 } from '@nestjs/common';
 import type { UsuarioAutenticado } from '../../modulos/auth/index.js';
 import { tienePermiso } from '../../modulos/permisos/index.js';
-import { DisponibilidadService } from '../disponibilidad/index.js';
-import { RELOJ, type Reloj } from '../../comun/reloj.js';
 import {
+  DisponibilidadService,
   CATALOGO_RESERVAS,
   type CatalogoReservas,
   REGISTRO_DE_NEGOCIOS,
 } from '../disponibilidad/index.js';
+import { RELOJ, type Reloj } from '../../comun/reloj.js';
 import type { RegistroDeNegocios } from '../dominio/registro-de-negocios.js';
 import { ReglaIncumplida, TurnoOcupado } from '../dominio/errores.js';
 import { fechaLocal, horaLocal } from '../dominio/tiempo.js';

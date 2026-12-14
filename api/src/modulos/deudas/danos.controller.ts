@@ -8,8 +8,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { UsuarioActual } from '../auth/index.js';
-import type { UsuarioAutenticado } from '../auth/index.js';
+import { UsuarioActual, type UsuarioAutenticado } from '../auth/index.js';
 import { CualquierUsuario, RequierePermiso } from '../permisos/index.js';
 import {
   type ConsultaDanos,

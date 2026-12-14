@@ -6,10 +6,13 @@ import { DisponibilidadModule } from '../../nucleo/disponibilidad/index.js';
 import { RecursosModule } from '../../nucleo/recursos/index.js';
 import { ReservasModule } from '../../nucleo/reservas/index.js';
 import { TarifasModule } from '../../nucleo/tarifas/index.js';
-import { AuthModule } from '../auth/index.js';
-import { Public } from '../auth/index.js';
-import { PerfilesRepositorio } from '../auth/index.js';
-import { VERIFICADOR_TOKENS, type VerificadorTokens } from '../auth/index.js';
+import {
+  AuthModule,
+  Public,
+  PerfilesRepositorio,
+  VERIFICADOR_TOKENS,
+  type VerificadorTokens,
+} from '../auth/index.js';
 import { FestivosModule } from '../festivos/index.js';
 import { AsistenteController } from './asistente.controller.js';
 import { AsistenteRepositorio } from './asistente.repositorio.js';

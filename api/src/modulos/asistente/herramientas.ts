@@ -2,13 +2,13 @@ import { randomUUID } from 'node:crypto';
 import type Anthropic from '@anthropic-ai/sdk';
 import { HttpException, Inject, Injectable } from '@nestjs/common';
 import { z } from 'zod';
-import { DisponibilidadService } from '../../nucleo/disponibilidad/index.js';
-import { RELOJ, type Reloj } from '../../comun/reloj.js';
 import {
+  DisponibilidadService,
   CATALOGO_RESERVAS,
   type CatalogoReservas,
   REGISTRO_DE_NEGOCIOS,
 } from '../../nucleo/disponibilidad/index.js';
+import { RELOJ, type Reloj } from '../../comun/reloj.js';
 import { ReglaIncumplida } from '../../nucleo/dominio/errores.js';
 import type { RegistroDeNegocios } from '../../nucleo/dominio/registro-de-negocios.js';
 import {

@@ -1,8 +1,11 @@
 import { Body, Controller, HttpCode, Param, Post } from '@nestjs/common';
 import { Idempotent } from '@nestjs/idempotency';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
-import { Public, UsuarioActual } from '../auth/index.js';
-import type { UsuarioAutenticado } from '../auth/index.js';
+import {
+  Public,
+  UsuarioActual,
+  type UsuarioAutenticado,
+} from '../auth/index.js';
 import { RequierePermiso } from '../permisos/index.js';
 import {
   idPagoSchema,

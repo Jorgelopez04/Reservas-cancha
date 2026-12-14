@@ -7,8 +7,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { ES_PUBLICA } from '../auth/index.js';
-import { usuarioDelContexto } from '../auth/index.js';
+import { ES_PUBLICA, usuarioDelContexto } from '../auth/index.js';
 import { CUALQUIER_USUARIO, PERMISOS_REQUERIDOS } from './decoradores.js';
 import { type Permiso, tienePermiso } from './permisos.js';
 
