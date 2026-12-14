@@ -5,8 +5,11 @@
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- En desarrollo la API local va por http (localhost:3000): la
-         configuración de red lo permite solo hacia la máquina local. -->
+         configuración de red lo permite solo hacia la máquina local. En
+         Android 7 o superior esa configuración manda sobre
+         usesCleartextTraffic; en versiones anteriores no hay http. -->
     <application
         android:allowBackup="false"
+        android:usesCleartextTraffic="false"
         android:networkSecurityConfig="@xml/red_local" />
 </manifest>
