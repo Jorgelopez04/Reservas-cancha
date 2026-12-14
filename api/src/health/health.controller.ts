@@ -1,11 +1,14 @@
 import { Controller, Get } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { HealthCheck, HealthCheckService } from '@nestjs/terminus';
+import { SkipThrottle } from '@nestjs/throttler';
 import { Public } from '../modulos/auth/decoradores.js';
 import { DatabaseHealthIndicator } from './database.health.js';
 
 @ApiTags('salud')
 @Public()
+// Los sondeos de salud no cuentan para el límite de peticiones.
+@SkipThrottle()
 @Controller()
 export class HealthController {
   constructor(

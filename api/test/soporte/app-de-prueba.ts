@@ -121,7 +121,7 @@ export class RelojFalso implements Reloj {
 export function crearAlmacenDePrueba() {
   return new InMemoryDisk({
     signedUrls: {
-      baseUrl: 'http://api.prueba/api/archivos/evidencias',
+      baseUrl: 'https://api.prueba/api/archivos/evidencias',
       keys: ['llave-de-prueba-de-al-menos-32-caracteres'],
     },
   });

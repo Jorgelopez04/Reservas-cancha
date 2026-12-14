@@ -9,6 +9,8 @@ import { fromDrizzle, PostgresOutboxStore } from '@nestjs/outbox/postgres';
 import { ResilienceModule } from '@nestjs/resilience';
 import { ScheduleModule } from '@nestjs/schedule';
 import { StorageModule } from '@nestjs/storage';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { LimitePeticionesGuard } from './comun/limite-peticiones.js';
 import { opcionesDeAlmacenamiento } from './config/almacenamiento.js';
 import { opcionesDeCorreo, opcionesDeOutbox } from './config/correo.js';
 import { type Entorno, esquemaEntorno } from './config/entorno.js';
@@ -53,6 +55,18 @@ import { AsistenciaModule } from './nucleo/asistencia/asistencia.module.js';
     }),
     DatabaseModule,
     HealthModule,
+    // Límite de peticiones; el guard está en los providers (ver abajo).
+    ThrottlerModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<Entorno, true>) => ({
+        throttlers: [
+          {
+            ttl: 60_000,
+            limit: config.get('LIMITE_PETICIONES_POR_MINUTO', { infer: true }),
+          },
+        ],
+      }),
+    }),
     // Tareas programadas (vencimientos, reembolsos, recordatorios, festivos…).
     // En Lambda van apagadas: las dispara EventBridge (src/lambda.ts). Se lee
     // de process.env porque la lista de módulos se arma antes que la config.
@@ -140,6 +154,8 @@ import { AsistenciaModule } from './nucleo/asistencia/asistencia.module.js';
     // hacer. `useExisting` permite reemplazarlos en las pruebas.
     { provide: APP_GUARD, useExisting: AutenticacionGuard },
     { provide: APP_GUARD, useExisting: PermisosGuard },
+    // Y al final, cuántas veces: cuenta por usuario, que ya está identificado.
+    { provide: APP_GUARD, useClass: LimitePeticionesGuard },
   ],
 })
 export class AppModule {}

@@ -10,6 +10,13 @@ export const esquemaEntorno = z
       .enum(['development', 'test', 'production'])
       .default('development'),
     PORT: z.coerce.number().int().positive().default(3000),
+    // Peticiones por minuto que acepta cada usuario (o cada IP sin sesión)
+    // en cada ruta. Las rutas sensibles fijan uno menor con @Throttle.
+    LIMITE_PETICIONES_POR_MINUTO: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(120),
 
     // Cadena de conexión del "Session pooler" de Supabase (compatible con IPv4).
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),

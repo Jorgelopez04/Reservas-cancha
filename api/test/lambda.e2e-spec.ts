@@ -161,8 +161,9 @@ describe('Puntos de entrada de AWS Lambda (e2e)', () => {
       const programadas =
         registro.getIntervals().length + registro.getCronJobs().size;
       expect(Object.keys(PROGRAMACION)).toHaveLength(programadas + 1);
-      expect(Object.keys(TAREAS).sort()).toEqual(
-        Object.keys(PROGRAMACION).sort(),
+      const alfabetico = (a: string, b: string) => a.localeCompare(b);
+      expect(Object.keys(TAREAS).sort(alfabetico)).toEqual(
+        Object.keys(PROGRAMACION).sort(alfabetico),
       );
     });
 

@@ -130,6 +130,8 @@ Mientras el repositorio no tenga las variables de AWS, los dos jobs se saltan y 
 
 Checkov pasa todos sus controles salvo los que `infra/.checkov.yaml` omite, cada uno con su razón. Casi todos cuestan dinero cada mes: WAF (desde USD 5), llaves KMS propias (USD 1 por llave), Lambda dentro de una VPC (necesita un NAT de unos USD 32), réplica entre regiones, logs de acceso y logs por un año. Los demás son decisiones de diseño: la API es pública a propósito (cada ruta exige el token de Supabase) y sin dominio propio no hay certificado propio ni TLS 1.2 mínimo en CloudFront. Si el proyecto creciera, son lo primero que se activaría.
 
+SonarCloud marca lo mismo con los logs de acceso de los dos buckets y de CloudFront. Esas tres líneas llevan un comentario `NOSONAR` que remite a esta sección.
+
 ## Publicar la app web a mano
 
 El pipeline lo hace en cada push a `main`. A mano, desde `app/`, con un `config/prod.json` como `config/ejemplo.json` pero con `API_URL` igual a `terraform output -raw app_api_url`:
