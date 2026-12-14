@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Solo en debug y profile: la API local de desarrollo va por http. Fuera
+     de estos dominios no se permite tráfico sin cifrar. La versión de
+     release no usa este archivo. -->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true"> <!-- NOSONAR: solo la API local de desarrollo -->
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <!-- La máquina anfitriona vista desde el emulador de Android. -->
+        <domain includeSubdomains="false">10.0.2.2</domain>
+    </domain-config>
+</network-security-config>

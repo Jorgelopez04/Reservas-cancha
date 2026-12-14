@@ -18,16 +18,18 @@ export class LimitePeticionesGuard extends ThrottlerGuard {
    * Las herramientas MCP corren dentro de POST /api/mcp, que ya se contó
    * como petición HTTP.
    */
-  protected override async shouldSkip(
-    contexto: ExecutionContext,
-  ): Promise<boolean> {
-    return contexto.getType<string>() !== 'http' || super.shouldSkip(contexto);
+  protected override shouldSkip(contexto: ExecutionContext): Promise<boolean> {
+    return contexto.getType<string>() === 'http'
+      ? super.shouldSkip(contexto)
+      : Promise.resolve(true);
   }
 
-  protected override async getTracker(
+  protected override getTracker(
     peticion: Record<string, unknown>,
   ): Promise<string> {
     const { usuario, ip } = peticion as unknown as PeticionConUsuario;
-    return usuario ? `usuario:${usuario.id}` : `ip:${ip ?? 'desconocida'}`;
+    return Promise.resolve(
+      usuario ? `usuario:${usuario.id}` : `ip:${ip ?? 'desconocida'}`,
+    );
   }
 }
