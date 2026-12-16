@@ -4,7 +4,7 @@
 
 Plataforma de reservas de escenarios deportivos con asistente de IA. Proyecto de portafolio que trabaja IA aplicada, concurrencia, arquitectura y nube.
 
-> En construcción. Fase actual: **4, monolito modular y microservicios**.
+> Las cuatro fases están programadas. Falta solo desplegar en AWS (fase 3), que espera a tener la cuenta.
 
 ## Estructura del repositorio
 
@@ -56,7 +56,7 @@ Plataforma de reservas de escenarios deportivos con asistente de IA. Proyecto de
 1. Reservas con concurrencia resuelta (sin reservas solapadas) y pruebas. **Terminada:** API, app para los tres roles y CI.
 2. Asistente de IA (API de Claude con tool use y servidor MCP) y sus evaluaciones. **Terminada:** el asistente está en la API y en la app del cliente, sus herramientas también se ofrecen por MCP y tiene una evaluación con 22 casos (`npm run eval` en `api/`).
 3. Despliegue en AWS con pipeline, Terraform y seguridad. **En curso:** la API corre en AWS Lambda, con su URL pública y las tareas programadas en EventBridge, y la app web en S3 + CloudFront, todo con Terraform en [`infra/`](infra/README.md), con los secretos en SSM Parameter Store y pensado para costar USD 0. El pipeline valida y escanea la infraestructura en cada PR y despliega por OIDC (apagado hasta tener cuenta de AWS). La API tiene límite de peticiones, encabezados de seguridad y la documentación apagada en producción. Falta solo desplegar.
-4. Monolito modular y microservicios. **En curso:** cada módulo de la API expone una API pública (`index.ts`), sin ciclos entre módulos, y una prueba lo verifica en el CI. Las notificaciones ya corren como un servicio aparte, que recibe los eventos de la API como webhooks firmados. El diagrama y el análisis están en [`docs/arquitectura-modulos.md`](docs/arquitectura-modulos.md).
+4. Monolito modular y microservicios. **Terminada:** los 14 módulos de la API exponen una API pública (`index.ts`), sin ciclos entre ellos, y una prueba lo verifica en el CI. Las notificaciones corren como un servicio aparte, con su propio proceso, sus funciones de Lambda y sus secretos: reciben los eventos de la API como webhooks firmados, validados con un contrato versionado. El diagrama, el análisis y el balance de qué se separó y qué no están en [`docs/arquitectura-modulos.md`](docs/arquitectura-modulos.md).
 
 ## Integración continua
 
@@ -124,7 +124,7 @@ Los tres roles usan la misma app y cada uno ve solo sus pantallas. Toda cuenta n
 | Pruebas | PGlite (PostgreSQL dentro del proceso) para esquema y restricciones; proyecto de Supabase separado para concurrencia | Pruebas rápidas sin Docker; la concurrencia necesita conexiones simultáneas reales |
 | Solapes | Restricción `EXCLUDE` de PostgreSQL sobre (cancha, rango de tiempo) | La garantía queda en la base, aunque lleguen peticiones simultáneas |
 | Alquileres | Se cobran por reserva, no por hora | Precio bajo, como se decidió |
-| Arquitectura | Monolito modular; hexagonal solo en el núcleo | Deja lista la fase 4 sin complicar los módulos simples |
+| Arquitectura | Monolito modular; hexagonal solo en el núcleo; un solo servicio aparte (notificaciones) | Fronteras claras sin complicar los módulos simples. Se separa un módulo solo cuando ya es autosuficiente y gana algo con su propio proceso |
 | Otros negocios | Núcleo genérico (recurso, reserva, disponibilidad, tarifa) y reglas por negocio con el patrón Strategy | Admitir después restaurantes, locales o parqueaderos |
 | Disponibilidad | Por día y deporte: todas las canchas con el estado de cada turno (libre, ocupado o pasado), para cualquier día de hoy a 30 días. No muestra quién reservó | La app la pinta como una grilla; los datos de los clientes no se exponen |
 | Cotización | Endpoint aparte que calcula el precio con su desglose sin reservar nada | El cliente ve el precio antes de confirmar; la reserva usa el mismo cálculo |

@@ -1,6 +1,6 @@
 # Arquitectura: monolito modular
 
-La API es un monolito de NestJS dividido en módulos con fronteras explícitas. Es el punto de partida de la fase 4: antes de sacar un módulo como microservicio, cada uno tiene que hablar con los demás solo por una API pública, sin ciclos. Desde el paso 23, notificaciones corre en su propio proceso (ver al final).
+La API es un monolito de NestJS dividido en módulos con fronteras explícitas, y notificaciones corre en su propio proceso. Este documento cuenta cómo se llegó ahí en la fase 4 (pasos 21 a 25): primero las fronteras dentro del monolito, después un módulo autosuficiente, después el servicio aparte y su contrato. El balance está al final.
 
 ## Las piezas
 
@@ -183,3 +183,36 @@ Separar el servicio dejó un hueco: la firma prueba que el evento viene del mono
 - **El 422 es para que el monolito reintente.** `@nestjs/webhooks` reintenta toda respuesta fuera de 2xx. Si el monolito sale con un evento nuevo antes que el servicio, sus entregas esperan y se completan cuando el servicio se actualiza; si el problema no se arregla, la entrega termina como fallida en el monolito, a la vista, en vez de perderse. Antes, un tipo desconocido recibía 204 y desaparecía.
 - **Versiones.** Agregar un campo opcional es compatible: un servicio con el esquema anterior lo descarta. Quitar un campo, volverlo obligatorio o cambiar su tipo no lo es: eso es un tipo nuevo con sufijo de versión (`reserva.creada.v2`), y el monolito sigue publicando el anterior hasta que el servicio deje de usarlo.
 - **Prueba de contrato del lado del monolito.** En las e2e, el transporte de prueba registra cada entrega y lo que respondió el servicio. Al cerrar, toda suite falla si el servicio rechazó algún evento que el monolito publicó, y `correos.e2e-spec.ts` comprueba además que sus flujos publican los siete tipos del contrato y que el servicio los aceptó todos.
+
+## Balance de la fase 4
+
+La fase 4 se planteó como "monolito modular y microservicios". Terminó con un monolito modular verificado y un microservicio real, sacado de él sin reescribirlo.
+
+| Paso | Qué dejó |
+|---|---|
+| 21. Monolito modular | 14 módulos con API pública (`index.ts`), sin ciclos, con reglas que verifica una prueba en el CI y un diagrama que se regenera solo |
+| 22. Notificaciones autosuficiente | Eventos que llevan sus datos, recordatorios en su propia tabla y ninguna lectura de tablas ajenas, todavía dentro del monolito |
+| 23. Servicio de notificaciones | Un proceso aparte que recibe los eventos como webhooks firmados, con su outbox, sus funciones de Lambda, su rol y sus secretos |
+| 24. Contrato validado | Un esquema por evento, validación en la entrada del servicio, política de versiones y una prueba de contrato del lado del monolito |
+
+### Lo que se separó y lo que no
+
+- **Separado:** el proceso, el despliegue (dos funciones de Lambda más), los secretos (el servicio no puede leer las llaves de pagos ni de Anthropic) y los datos de notificaciones (sus esquemas y tablas). Una caída del servicio no afecta a la API: los eventos esperan en el monolito y se entregan después.
+- **Compartido a propósito:**
+  - **La base de Supabase.** Cada proceso escribe solo en lo suyo, pero los dos usan el mismo usuario de PostgreSQL. Separarla es el siguiente paso natural: un rol por proceso con permisos solo sobre sus esquemas, sin cambiar código.
+  - **El repositorio, las dependencias y el paquete.** Un solo `package.json` y un solo CI. Para un equipo de una persona es lo más barato; con equipos distintos, cada servicio tendría su propio paquete y su propio ritmo de despliegue.
+- **Acoplado todavía dentro del monolito:** `reservas` tiene cuatro módulos que la escriben (reservas, pagos, deudas y asistencia), y el `Notificador` lee tablas del núcleo para armar cada evento. Mientras eso sea así, ningún otro módulo del núcleo se puede sacar sin rediseñar antes quién es dueño de cada cambio de estado.
+
+### Qué se separaría después, y cuándo
+
+Separar tiene un costo que aquí se pagó completo: red, firma, reintentos, orden, contrato y dos despliegues. Solo vale la pena cuando un módulo necesita algo que el monolito no le puede dar:
+
+- **El asistente de IA,** si su consumo o su costo crecen distinto al resto. Antes habría que convertir sus herramientas en llamadas a la API pública, porque hoy usa en proceso los servicios de seis módulos.
+- **Pagos,** si una pasarela exige aislar las llaves o el cumplimiento normativo lo pide. Antes habría que darle un solo dueño a los cambios de estado de `reservas`.
+- **Ninguno más por ahora.** Con un solo equipo y este volumen, el monolito modular da casi todo lo que daría un microservicio (fronteras claras, pruebas por módulo, despliegue simple) sin los costos de la red.
+
+### Lo que enseña
+
+- Las fronteras se verifican, no se prometen: sin la prueba de arquitectura, los ciclos que se corrigieron en el paso 21 habrían vuelto.
+- Sacar un servicio fue fácil porque antes se hizo autosuficiente dentro del monolito (paso 22). Lo difícil no fue el proceso nuevo, sino que el módulo dejara de leer datos ajenos.
+- Pasar a la red cambia las garantías: el orden, los duplicados y la forma de los datos dejan de estar garantizados y hay que manejarlos a propósito (pasos 23 y 24).
