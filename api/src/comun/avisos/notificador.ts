@@ -1,5 +1,5 @@
-import { Global, Injectable, Module } from '@nestjs/common';
-import { Outbox } from '@nestjs/outbox';
+import { Injectable } from '@nestjs/common';
+import { Webhooks } from '@nestjs/webhooks';
 import type { Transaccion } from '../../database/base-de-datos.js';
 import {
   datosDeDeudas,
@@ -10,17 +10,24 @@ import type { Devolucion } from '../../nucleo/dominio/devoluciones.js';
 import { type Evento, TEMAS } from './contrato.js';
 
 /**
- * Publica los eventos para notificaciones en el outbox, dentro de la
- * transacción del hecho: si la transacción se revierte, el evento no
- * existe. Cada evento lleva los datos que esa transacción dejó escritos
- * (`contrato.ts`).
+ * El destino de los eventos: el servicio de notificaciones. Es el `tenant`
+ * de @nestjs/webhooks, así los eventos solo van a su endpoint.
+ */
+export const DESTINO_NOTIFICACIONES = 'notificaciones';
+
+/**
+ * Publica los eventos para notificaciones dentro de la transacción del
+ * hecho: si la transacción se revierte, el evento no existe. Cada evento
+ * lleva los datos que esa transacción dejó escritos (`contrato.ts`).
  *
- * Es parte del monolito, no de notificaciones: el que produce el hecho es
- * el que lo cuenta. Notificaciones solo recibe los eventos.
+ * Después del commit, @nestjs/webhooks lo firma y lo envía al servicio de
+ * notificaciones, que corre en su propio proceso, con reintentos si no
+ * responde. Es parte del monolito: el que produce el hecho es el que lo
+ * cuenta.
  */
 @Injectable()
 export class Notificador {
-  constructor(private readonly outbox: Outbox<Transaccion>) {}
+  constructor(private readonly webhooks: Webhooks<Transaccion>) {}
 
   async reservaCreada(tx: Transaccion, reservaId: string) {
     await this.publicar(tx, {
@@ -82,29 +89,18 @@ export class Notificador {
 
   /** Despierta al relay después del commit, para no esperar al sondeo. */
   despertar(): void {
-    this.outbox.notify();
+    this.webhooks.notify();
   }
 
   private async publicar(tx: Transaccion, ...eventos: Evento[]) {
     if (eventos.length === 0) return;
-    await this.outbox.add(
+    await this.webhooks.dispatch(
       tx,
-      eventos.map(({ tema, ...payload }) => ({
-        topic: tema,
-        payload,
-        // Los eventos de una misma reserva o deuda se entregan en orden.
-        key: claveDe(payload),
+      eventos.map(({ tema, ...data }) => ({
+        type: tema,
+        tenant: DESTINO_NOTIFICACIONES,
+        data,
       })),
     );
   }
 }
-
-function claveDe(payload: Record<string, unknown>): string | null {
-  const id = payload.reservaId ?? payload.deudaId ?? payload.reembolsoId;
-  return typeof id === 'string' ? id : null;
-}
-
-/** Global: cualquier módulo publica sin importar otro módulo. */
-@Global()
-@Module({ providers: [Notificador], exports: [Notificador] })
-export class AvisosModule {}

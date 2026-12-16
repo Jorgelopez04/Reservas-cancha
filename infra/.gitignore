@@ -7,3 +7,4 @@
 # Valores propios de cada quien: correo, secretos.
 terraform.tfvars
 secretos.env
+secretos-notificaciones.env

@@ -35,12 +35,15 @@ export const notificacionesRecordatorios = pgTable(
     estado: text('estado', { enum: ESTADOS_RECORDATORIO })
       .notNull()
       .default('pendiente'),
-    clienteNombre: text('cliente_nombre').notNull(),
+    clienteNombre: text('cliente_nombre'),
     clienteEmail: text('cliente_email'),
-    /** La reserva o la deuda tal como llegó en el evento. */
-    datos: jsonb('datos').notNull(),
-    enviarDesde: marcaDeTiempo('enviar_desde').notNull(),
-    vigenteHasta: marcaDeTiempo('vigente_hasta').notNull(),
+    /**
+     * La reserva o la deuda tal como llegó en el evento. Vacío solo en un
+     * recordatorio anulado antes de programarse.
+     */
+    datos: jsonb('datos'),
+    enviarDesde: marcaDeTiempo('enviar_desde'),
+    vigenteHasta: marcaDeTiempo('vigente_hasta'),
     creadoEn: marcaDeTiempo('creado_en').notNull().defaultNow(),
     actualizadoEn: marcaDeTiempo('actualizado_en').notNull().defaultNow(),
   },

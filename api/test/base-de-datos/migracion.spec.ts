@@ -671,6 +671,46 @@ describe('Migración: modelo inicial', () => {
   });
 
   // -------------------------------------------------------------
+  // Paso 23: servicio de notificaciones
+  // -------------------------------------------------------------
+  describe('servicio de notificaciones', () => {
+    it('crea los esquemas de webhooks y del outbox del servicio en sus versiones', async () => {
+      const { PostgresWebhookStore } =
+        await import('@nestjs/webhooks/postgres');
+      const { PostgresOutboxStore } = await import('@nestjs/outbox/postgres');
+      const version = async (esquema: string) =>
+        (
+          await db.query<{ version: number }>(
+            `select max(version) as version from ${esquema}.migrations`,
+          )
+        ).rows[0].version;
+      expect(await version('nest_webhooks')).toBe(
+        PostgresWebhookStore.schemaVersion,
+      );
+      expect(await version('notificaciones_outbox')).toBe(
+        PostgresOutboxStore.schemaVersion,
+      );
+      const { rows: tablas } = await db.query<{ tablename: string }>(
+        `select tablename from pg_tables
+         where schemaname in ('nest_webhooks', 'notificaciones_outbox')
+           and not rowsecurity`,
+      );
+      expect(tablas).toEqual([]);
+    });
+
+    it('un recordatorio sin datos solo puede estar anulado', async () => {
+      const anulado = (estado: string) =>
+        db.query(
+          `insert into notificaciones_recordatorios (tipo, referencia_id, estado)
+           values ('deuda', gen_random_uuid(), $1)`,
+          [estado],
+        );
+      await expect(anulado('anulado')).resolves.toBeDefined();
+      await expect(anulado('pendiente')).rejects.toThrow(/datos_completos/);
+    });
+  });
+
+  // -------------------------------------------------------------
   // Seguridad
   // -------------------------------------------------------------
   it('activa RLS en todas las tablas públicas', async () => {

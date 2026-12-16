@@ -3,7 +3,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { HealthCheck, HealthCheckService } from '@nestjs/terminus';
 import { SkipThrottle } from '@nestjs/throttler';
 import { Public } from '../modulos/auth/index.js';
-import { DatabaseHealthIndicator } from './database.health.js';
+import { DatabaseHealthIndicator } from '../database/salud.js';
 
 @ApiTags('salud')
 @Public()

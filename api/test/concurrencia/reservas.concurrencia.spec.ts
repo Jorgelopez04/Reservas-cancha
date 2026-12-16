@@ -14,6 +14,7 @@ import { VERIFICADOR_TOKENS } from '../../src/modulos/auth/verificador-tokens.js
 import { FUENTE_FESTIVOS } from '../../src/modulos/festivos/fuente-festivos.js';
 import { Recordatorios } from '../../src/modulos/notificaciones/recordatorios.js';
 import { PASARELA_DE_PAGOS } from '../../src/modulos/pagos/pasarela.js';
+import { NotificacionesAppModule } from '../../src/servicio-notificaciones/notificaciones-app.module.js';
 import type { PasarelaSimulada } from '../../src/modulos/pagos/pasarela-simulada.js';
 import { ReembolsosService } from '../../src/modulos/pagos/reembolsos.service.js';
 import { fechaLocal, sumarDias } from '../../src/nucleo/dominio/tiempo.js';
@@ -30,12 +31,13 @@ import { crearEmisorDeTokens } from '../soporte/tokens-de-prueba.js';
  */
 describe('Concurrencia de reservas, pagos, cancelaciones y deudas (Supabase)', () => {
   let app: INestApplication<App>;
+  let servicio: INestApplication;
   let db: BaseDeDatos;
   let firmar: Awaited<ReturnType<typeof crearEmisorDeTokens>>['firmar'];
   const usuarios: string[] = [];
   const canchas: string[] = [];
   const marca = crypto.randomUUID().slice(0, 8);
-  // Los mensajes del outbox de esta corrida se borran al terminar.
+  // Los mensajes de los outbox de esta corrida se borran al terminar.
   const inicioCorrida = Date.now();
   // Un día de la próxima semana, entre semana o no da igual.
   const fecha = sumarDias(fechaLocal(new Date(), 'America/Bogota'), 7);
@@ -65,12 +67,26 @@ describe('Concurrencia de reservas, pagos, cancelaciones y deudas (Supabase)', (
     configurarApp(app);
     await app.listen(0);
     db = app.get(getDrizzleToken());
+
+    // El servicio de notificaciones, para sus recordatorios. Con la misma
+    // base; nunca envía un correo real.
+    const delServicio = await Test.createTestingModule({
+      imports: [NotificacionesAppModule],
+    })
+      .overrideProvider(MailTransport)
+      .useValue(new InMemoryMailTransport())
+      .compile();
+    servicio = delServicio.createNestApplication();
+    await servicio.init();
   });
 
   afterAll(async () => {
     if (db) {
       await db.execute(sql`
         delete from nest_outbox.messages where created_at >= ${inicioCorrida}`);
+      await db.execute(sql`
+        delete from notificaciones_outbox.messages
+        where created_at >= ${inicioCorrida}`);
       await db.execute(sql`
         delete from notificaciones_recordatorios
         where creado_en >= ${new Date(inicioCorrida)}`);
@@ -118,6 +134,7 @@ describe('Concurrencia de reservas, pagos, cancelaciones y deudas (Supabase)', (
       }
     }
     await app?.close();
+    await servicio?.close();
   });
 
   async function crearCliente(i: number) {
@@ -463,11 +480,26 @@ describe('Concurrencia de reservas, pagos, cancelaciones y deudas (Supabase)', (
     return { ...datos, pagoId: pago.pagoId as string };
   }
 
-  /** Mensajes del outbox con esa clave (reserva o deuda) y ese tema. */
+  /**
+   * Eventos para notificaciones de esa reserva o deuda y de ese tema. El
+   * monolito los guarda en su outbox como mensajes de @nestjs/webhooks: el
+   * tipo va en el mensaje y los datos en el cuerpo que se firma.
+   */
   const mensajes = async (clave: string, tema: string) =>
     (
       await db.execute<{ total: number }>(sql`
-        select count(*)::int as total from nest_outbox.messages
+        select count(*)::int as total from nest_outbox.messages m,
+          lateral (select (m.payload->>'body')::jsonb->'data' as datos) d
+        where m.topic = 'nestjs.webhooks.message'
+          and m.payload->>'type' = ${tema}
+          and coalesce(d.datos->>'reservaId', d.datos->>'deudaId') = ${clave}`)
+    ).rows[0].total;
+
+  /** Mensajes del outbox del servicio con esa clave y ese tema. */
+  const mensajesDelServicio = async (clave: string, tema: string) =>
+    (
+      await db.execute<{ total: number }>(sql`
+        select count(*)::int as total from notificaciones_outbox.messages
         where key = ${clave} and topic = ${tema}`)
     ).rows[0].total;
 
@@ -640,10 +672,12 @@ describe('Concurrencia de reservas, pagos, cancelaciones y deudas (Supabase)', (
       values ('pago', ${reservaId}, 'Recordar', '{"cancha": "-"}'::jsonb,
               now() - interval '5 minutes', now() + interval '10 minutes')`);
 
-    const recordatorios = app.get(Recordatorios);
+    const recordatorios = servicio.get(Recordatorios);
     await Promise.all([1, 2, 3].map(() => recordatorios.encolar()));
 
-    expect(await mensajes(reservaId, 'reserva.recordatorio_pago')).toBe(1);
+    expect(
+      await mensajesDelServicio(reservaId, 'reserva.recordatorio_pago'),
+    ).toBe(1);
     const recordatorio = await db.execute<{ estado: string }>(sql`
       select estado from notificaciones_recordatorios
       where tipo = 'pago' and referencia_id = ${reservaId}`);

@@ -8,13 +8,9 @@ import programacion from './programacion.json' with { type: 'json' };
  * La lista vive en programacion.json porque Terraform la lee de ahí para
  * crear un horario por tarea (infra/tareas.tf). Aparte de los `@Interval`:
  * `sincronizar-festivos` es el `@Cron` del 1 de diciembre a las 3:00, y
- * `enviar-correos` corre el relay del outbox, que en un servidor revisa la
- * cola continuamente. Lo que hace cada tarea está en tareas.ts.
+ * `enviar-avisos` corre el relay del outbox y el worker de webhooks, que en
+ * un servidor revisan la cola continuamente. Lo que hace cada tarea está en tareas.ts.
  */
 export const PROGRAMACION: Readonly<typeof programacion> = programacion;
 
 export type NombreTarea = keyof typeof programacion;
-
-export function esTarea(nombre: unknown): nombre is NombreTarea {
-  return typeof nombre === 'string' && Object.hasOwn(PROGRAMACION, nombre);
-}

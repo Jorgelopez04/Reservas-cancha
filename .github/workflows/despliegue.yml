@@ -121,7 +121,7 @@ jobs:
         id: salidas
         working-directory: infra
         run: |
-          for salida in api_url app_api_url web_url web_bucket web_distribucion; do
+          for salida in api_url app_api_url notificaciones_url web_url web_bucket web_distribucion; do
             echo "$salida=$(terraform output -raw "$salida")" >> "$GITHUB_OUTPUT"
           done
 
@@ -130,6 +130,12 @@ jobs:
         run: >-
           curl --fail --silent --show-error --retry 5 --retry-all-errors
           --retry-delay 10 "${{ steps.salidas.outputs.api_url }}/ready"
+
+      # Y el servicio de notificaciones, que recibe los eventos de la API.
+      - name: Comprobar el servicio de notificaciones
+        run: >-
+          curl --fail --silent --show-error --retry 5 --retry-all-errors
+          --retry-delay 10 "${{ steps.salidas.outputs.notificaciones_url }}/ready"
 
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:

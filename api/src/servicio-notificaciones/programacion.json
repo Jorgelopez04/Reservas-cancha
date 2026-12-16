@@ -1,0 +1,4 @@
+{
+  "encolar-recordatorios": "rate(1 minute)",
+  "enviar-correos": "rate(1 minute)"
+}

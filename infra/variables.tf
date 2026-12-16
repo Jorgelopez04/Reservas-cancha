@@ -26,6 +26,17 @@ variable "ruta_secretos" {
   }
 }
 
+variable "ruta_secretos_notificaciones" {
+  description = "Ruta de SSM Parameter Store de los secretos del servicio de notificaciones. Aparte de la de la API: ninguno lee los del otro."
+  type        = string
+  default     = "/reservas/notificaciones"
+
+  validation {
+    condition     = can(regex("^/[a-z0-9/-]+[a-z0-9]$", var.ruta_secretos_notificaciones))
+    error_message = "Debe empezar con / y no terminar en /, por ejemplo /reservas/notificaciones."
+  }
+}
+
 variable "origenes_extra" {
   description = "Orígenes de navegador que pueden llamar a la API además de la app web en CloudFront."
   type        = list(string)

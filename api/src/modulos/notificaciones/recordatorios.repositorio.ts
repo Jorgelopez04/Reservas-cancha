@@ -31,8 +31,8 @@ export class RecordatoriosRepositorio {
   }
 
   /**
-   * Programa un recordatorio. Si ya existe (el evento llegó dos veces), no
-   * cambia nada.
+   * Programa un recordatorio. Si ya existe (el evento llegó dos veces) o
+   * fue anulado antes de llegar, no cambia nada.
    */
   async programar(recordatorio: RecordatorioAProgramar) {
     const { tipo, ...datos } = recordatorio.datos;
@@ -50,18 +50,29 @@ export class RecordatoriosRepositorio {
       .onConflictDoNothing({ target: [r.tipo, r.referenciaId] });
   }
 
-  /** Anula los recordatorios pendientes. Lo que ya salió no se toca. */
+  /**
+   * Anula los recordatorios pendientes. Los eventos llegan por webhook y
+   * pueden llegar en otro orden (la confirmación antes que la creación):
+   * si un recordatorio todavía no existe, queda una fila anulada y, cuando
+   * llegue el evento que lo programa, ya no se programa. Lo que ya salió
+   * no se toca.
+   */
   async anular(tipos: TipoRecordatorio[], referenciaId: string, ahora: Date) {
     await this.db
-      .update(r)
-      .set({ estado: 'anulado', actualizadoEn: ahora })
-      .where(
-        and(
-          inArray(r.tipo, tipos),
-          eq(r.referenciaId, referenciaId),
-          eq(r.estado, 'pendiente'),
-        ),
-      );
+      .insert(r)
+      .values(
+        tipos.map((tipo) => ({
+          tipo,
+          referenciaId,
+          estado: 'anulado' as const,
+          actualizadoEn: ahora,
+        })),
+      )
+      .onConflictDoUpdate({
+        target: [r.tipo, r.referenciaId],
+        set: { estado: 'anulado', actualizadoEn: ahora },
+        setWhere: eq(r.estado, 'pendiente'),
+      });
   }
 
   /**
@@ -100,7 +111,7 @@ export class RecordatoriosRepositorio {
             tipo: fila.tipo,
             ...(fila.datos as object),
             referenciaId: fila.referenciaId,
-            cliente: { nombre: fila.clienteNombre, email: fila.clienteEmail },
+            cliente: { nombre: fila.clienteNombre!, email: fila.clienteEmail },
           }) as MensajeRecordatorio,
       );
   }

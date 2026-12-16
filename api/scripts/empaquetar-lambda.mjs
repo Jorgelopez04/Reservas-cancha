@@ -13,9 +13,10 @@ import { cpSync, lstatSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 /**
- * Corre dentro de .lambda/ e importa el paquete como lo haría Lambda.
- * lambda/aplicacion.js recorre todo el grafo de módulos de la app, así que
- * falla si falta una dependencia. No arranca la app: al iniciar, el outbox consulta la base
+ * Corre dentro de .lambda/ e importa el paquete como lo haría Lambda, para
+ * los dos procesos: el monolito y el servicio de notificaciones. Cada
+ * aplicacion.js recorre todo el grafo de módulos de su app, así que falla
+ * si falta una dependencia. No arranca la app: al iniciar, el outbox consulta la base
  * de datos, y eso se comprueba al desplegar (GET /ready).
  */
 const PRUEBA = `
@@ -26,7 +27,13 @@ assert.equal(typeof lambda.tareas, 'function');
 await assert.rejects(lambda.tareas({ tarea: 'no-existe' }), /Tarea desconocida/);
 const aplicacion = await import('./dist/lambda/aplicacion.js');
 assert.equal(typeof aplicacion.arrancarHttp, 'function');
-console.log('El paquete carga completo y exporta los manejadores http y tareas.');
+const servicio = await import('./dist/servicio-notificaciones/lambda.js');
+assert.equal(typeof servicio.http, 'function');
+assert.equal(typeof servicio.tareas, 'function');
+await assert.rejects(servicio.tareas({ tarea: 'expirar-reservas' }), /Tarea desconocida/);
+const delServicio = await import('./dist/servicio-notificaciones/aplicacion.js');
+assert.equal(typeof delServicio.arrancarHttp, 'function');
+console.log('El paquete carga completo: el monolito y el servicio exportan sus manejadores http y tareas.');
 `;
 
 const API = join(import.meta.dirname, '..');
@@ -105,6 +112,9 @@ execFileSync(process.execPath, ['--input-type=module', '-e', PRUEBA], {
     WOMPI_LLAVE_PRIVADA: 'prv_test_prueba',
     WOMPI_SECRETO_EVENTOS: 'test_events_prueba',
     WOMPI_SECRETO_INTEGRIDAD: 'test_integrity_prueba',
+    NOTIFICACIONES_URL: 'https://notificaciones.prueba/eventos',
+    // Uno fijo de prueba: 32 bytes en cero. Nada se firma aquí.
+    NOTIFICACIONES_SECRETO: `whsec_${Buffer.alloc(32).toString('base64')}`,
     TAREAS_PROGRAMADAS: 'off',
   },
 });

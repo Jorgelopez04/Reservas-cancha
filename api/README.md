@@ -25,8 +25,18 @@ $ npm run start:dev
 # producción
 $ npm run start:prod
 
+# servicio de notificaciones, en otra terminal (ver "Correos")
+$ npm run start:notificaciones:dev   # recarga con lo que compila start:dev
+$ npm run start:notificaciones       # sobre lo compilado con npm run build
+
 # paquete para AWS Lambda (ver "AWS Lambda")
 $ npm run empaquetar:lambda
+```
+
+La API necesita `NOTIFICACIONES_SECRETO` en `api/.env`: el secreto con que firma los eventos para el servicio de notificaciones. Este comando lo genera y lo agrega sin mostrarlo:
+
+```powershell
+$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); Add-Content api/.env "NOTIFICACIONES_SECRETO=whsec_$([Convert]::ToBase64String($b))"; Remove-Variable b
 ```
 
 Con la app corriendo:
@@ -61,7 +71,7 @@ Las pruebas e2e de `test/auth.e2e-spec.ts` firman sus propios tokens con una cla
 $ npm run test:concurrencia
 ```
 
-Corren contra el proyecto `reservas-test` de Supabase, con la conexión de `api/.env.test` (copia `.env.example`). Cubren reservas, pagos, cancelaciones y deudas simultáneas: doble clic con la misma clave, el mismo pago aprobado varias veces a la vez, un pago tardío que compite con una reserva nueva del mismo turno, cancelar varias veces a la vez, cancelar mientras llega el pago, varias pasadas de la tarea de reembolsos al mismo tiempo, dos admins que valoran el mismo daño, 8 fotos pedidas a la vez, un pago en efectivo mientras se aprueba el cobro en línea y tres pasadas simultáneas de los recordatorios. También comprueban que cada caso deja un solo correo en el outbox. Cada corrida crea sus propios usuarios y canchas, y los borra al terminar. Antes de la primera corrida, aplica las migraciones a ese proyecto desde la raíz del repositorio:
+Corren contra el proyecto `reservas-test` de Supabase, con la conexión de `api/.env.test` (copia `.env.example`). Cubren reservas, pagos, cancelaciones y deudas simultáneas: doble clic con la misma clave, el mismo pago aprobado varias veces a la vez, un pago tardío que compite con una reserva nueva del mismo turno, cancelar varias veces a la vez, cancelar mientras llega el pago, varias pasadas de la tarea de reembolsos al mismo tiempo, dos admins que valoran el mismo daño, 8 fotos pedidas a la vez, un pago en efectivo mientras se aprueba el cobro en línea y tres pasadas simultáneas de los recordatorios. También comprueban que cada caso deja un solo evento para notificaciones y que los recordatorios salen una vez (con una instancia del servicio de notificaciones). Necesitan las migraciones del paso 23 aplicadas a ese proyecto. Cada corrida crea sus propios usuarios y canchas, y los borra al terminar. Antes de la primera corrida, aplica las migraciones a ese proyecto desde la raíz del repositorio:
 
 ```bash
 npx supabase db push --remote=<ref-de-reservas-test>
@@ -202,11 +212,12 @@ El almacenamiento usa `@nestjs/storage` con un disco propio para la API REST de 
 
 ## Correos
 
-Los correos salen con `@nestjs/mail` (transporte de Resend) a través de un outbox transaccional (`@nestjs/outbox`):
+Los correos los envía el **servicio de notificaciones**, un proceso aparte de la API desde el paso 23 (`src/servicio-notificaciones/`). Salen con `@nestjs/mail` (transporte de Resend):
 
-1. La transacción que produce el hecho (pago aprobado, cancelación, deuda nueva…) guarda también un evento en `nest_outbox.messages`, con los datos que necesita el correo: nombre y correo del cliente, cancha, horas, montos (`src/comun/avisos/contrato.ts`). Si la transacción se revierte, el evento no existe.
-2. El relay de la API revisa el outbox cada 5 segundos (o al instante, cuando una transacción lo despierta) y entrega cada evento a sus handlers en `src/modulos/notificaciones/`.
-3. El handler arma el correo solo con los datos del evento: notificaciones no lee las tablas de reservas, pagos ni deudas. Cada correo cuenta lo que pasó en su momento (consistencia eventual, ver `docs/arquitectura-modulos.md`).
+1. La transacción que produce el hecho (pago aprobado, cancelación, deuda nueva…) despacha también un evento con `@nestjs/webhooks`, con los datos que necesita el correo: nombre y correo del cliente, cancha, horas, montos (`src/comun/avisos/contrato.ts`). Si la transacción se revierte, el evento no existe.
+2. Después del commit, la API envía el evento al servicio (`POST /eventos`, por defecto en `http://127.0.0.1:3001`), firmado con `NOTIFICACIONES_SECRETO` (Standard Webhooks). Si el servicio no responde, reintenta con espera creciente durante unos dos días.
+3. El servicio verifica la firma, descarta los ids que ya recibió y guarda el evento en su propio outbox (`notificaciones_outbox`). Su relay lo entrega a los handlers de `src/modulos/notificaciones/`.
+4. El handler arma el correo solo con los datos del evento: notificaciones no lee las tablas de reservas, pagos ni deudas. Cada correo cuenta lo que pasó en su momento (consistencia eventual, ver `docs/arquitectura-modulos.md`).
 
 | Correo | Cuándo |
 |---|---|
@@ -219,15 +230,16 @@ Los correos salen con `@nestjs/mail` (transporte de Resend) a través de un outb
 | Tu deuda vence en 24 horas | 24 horas antes del vencimiento |
 | Se sumó la multa | La tarea aplica la multa del 20 % |
 
-Los recordatorios viven en la tabla de notificaciones (`notificaciones_recordatorios`). Los eventos los programan (reserva creada, reserva confirmada, deuda creada) y los anulan (pago, cancelación, multa, deuda pagada). Una tarea cada minuto encola los que tocan: la marca y el mensaje se guardan en la misma transacción, con `skip locked`, así que aunque corran varias instancias cada uno sale una vez. Un recordatorio ya encolado sale aunque el pago llegue segundos después.
+Los recordatorios viven en la tabla de notificaciones (`notificaciones_recordatorios`). Los eventos los programan (reserva creada, reserva confirmada, deuda creada) y los anulan (pago, cancelación, multa, deuda pagada), en cualquier orden en que lleguen: anular uno que todavía no existe deja una fila anulada, y ya no se programa. Una tarea del servicio cada minuto encola los que tocan: la marca y el mensaje se guardan en la misma transacción, con `skip locked`, así que aunque corran varias instancias cada uno sale una vez. Un recordatorio ya encolado sale aunque el pago llegue segundos después.
 
-- **Reintentos.** Un fallo pasajero de Resend (caído, límite de envíos) se reintenta con espera creciente durante más de una hora. Un error permanente, como una dirección inválida, va directo a `nest_outbox.dead_letters`.
-- **Duplicados.** El outbox entrega al menos una vez. El inbox de cada handler y la clave de idempotencia de Resend (el id del mensaje) evitan enviar dos veces el mismo correo.
+- **Reintentos.** Un fallo pasajero de Resend (caído, límite de envíos) se reintenta con espera creciente durante más de una hora. Un error permanente, como una dirección inválida, va directo a `notificaciones_outbox.dead_letters`.
+- **Duplicados.** Los webhooks y el outbox entregan al menos una vez. El servicio descarta los ids de evento que ya recibió, y el inbox de cada handler y la clave de idempotencia de Resend (el id del mensaje) evitan enviar dos veces el mismo correo.
+- **Firma.** Un evento sin firma válida, o con más de 5 minutos, recibe 401 y no se guarda.
 - **Seguridad del HTML.** Las plantillas escapan todo lo que viene del usuario (nombre, motivo, descripción del daño).
 - **Sin API key.** En desarrollo, los correos se escriben en el log. Con `CORREOS_REDIRIGIR_A`, en desarrollo todos van a esa dirección, y el destinatario real aparece en el correo.
-- **Pruebas.** Usan un buzón en memoria y corren el relay a mano.
+- **Pruebas.** Levantan la API y el servicio sobre el mismo PGlite, con un buzón en memoria. Los webhooks no salen a la red: llegan al servicio de prueba con su firma. Los relays y el worker se corren a mano.
 
-Las tablas del outbox (esquema `nest_outbox`) las crea la migración del paso 10, con el SQL que imprime `npx @nestjs/outbox sql`. La API no migra sola: al arrancar verifica que el esquema esté en la versión que necesita el paquete.
+Los esquemas `nest_outbox` (paso 10), `nest_webhooks` y `notificaciones_outbox` (paso 23) los crean las migraciones, con el SQL que imprimen `npx @nestjs/outbox sql` y `npx @nestjs/webhooks sql`. Ningún proceso migra solo: al arrancar verifican que los esquemas estén en la versión que necesitan los paquetes.
 
 ## Asistente de IA (Claude)
 
@@ -326,7 +338,7 @@ El ajuste: decirle que la app muestra el texto tal cual (sin asteriscos, negrita
 
 ## AWS Lambda
 
-En producción la API corre en AWS Lambda y se publica por la URL de la función (Function URL), que no cuesta nada aparte de Lambda. La infraestructura está en [`infra/`](../infra/README.md). El mismo paquete tiene dos manejadores, en `src/lambda.ts`:
+En producción la API corre en AWS Lambda y se publica por la URL de la función (Function URL), que no cuesta nada aparte de Lambda. La infraestructura está en [`infra/`](../infra/README.md). El mismo paquete tiene los manejadores del monolito, en `src/lambda.ts`, y los del servicio de notificaciones (ver más abajo):
 
 - **`dist/lambda.http`** atiende la API completa. `@codegenie/serverless-express`, el adaptador que recomienda la documentación de Nest, traduce cada evento de la URL de la función (el mismo formato 2.0 de API Gateway HTTP API) en una petición para el Express de Nest. La app arranca una vez por instancia y se reutiliza mientras está caliente. Si el arranque falla, la siguiente invocación lo reintenta.
 - **`dist/lambda.tareas`** corre una tarea programada. En Lambda el proceso se congela entre invocaciones, así que los `@Interval` y `@Cron` de `@nestjs/schedule` no sirven. Con `TAREAS_PROGRAMADAS=off` no se registran, y EventBridge Scheduler invoca esta función con `{ "tarea": "<nombre>" }`:
@@ -336,8 +348,7 @@ En producción la API corre en AWS Lambda y se publica por la URL de la función
 | `expirar-reservas` | cada 5 minutos |
 | `marcar-asistencia` | cada minuto |
 | `ejecutar-reembolsos` | cada minuto |
-| `encolar-recordatorios` | cada minuto |
-| `enviar-correos` | cada minuto (hasta 20 vueltas del relay del outbox) |
+| `enviar-avisos` | cada minuto (hasta 20 vueltas del relay del outbox y del worker de webhooks) |
 | `aplicar-multas` | cada 5 minutos |
 | `limpiar-fotos` | cada 15 minutos |
 | `purgar-idempotencia` | cada hora |
@@ -345,11 +356,20 @@ En producción la API corre en AWS Lambda y se publica por la URL de la función
 
 La frecuencia de cada tarea vive en `src/lambda/programacion.json`, y lo que hace, en `src/lambda/tareas.ts`; el tipo obliga a que las dos listas coincidan. Terraform lee el mismo JSON y crea un horario por tarea. Una prueba e2e falla si la app tiene un `@Interval` o `@Cron` que no está en la lista. Todas las tareas ya toleraban correr en varias instancias a la vez (`skip locked`, transacciones), así que una invocación que se cruce con otra no duplica nada.
 
-Los correos dejan de salir al instante: el relay del outbox ya no revisa la cola de forma continua, sino que los envía en la siguiente pasada de `enviar-correos`, en menos de un minuto.
+Los eventos dejan de salir al instante: el relay del outbox y el worker de webhooks ya no revisan la cola de forma continua, sino que los envían en la siguiente pasada de `enviar-avisos`, en menos de un minuto.
+
+El **servicio de notificaciones** usa el mismo paquete con otros manejadores, en `src/servicio-notificaciones/lambda.ts`: `dist/servicio-notificaciones/lambda.http` recibe los eventos firmados y `dist/servicio-notificaciones/lambda.tareas` corre sus tareas (`src/servicio-notificaciones/programacion.json`):
+
+| Tarea | Frecuencia |
+|---|---|
+| `encolar-recordatorios` | cada minuto |
+| `enviar-correos` | cada minuto (hasta 20 vueltas del relay de su outbox). Un evento recibido despierta al relay en la misma invocación |
+
+Los dos procesos comparten `src/lambda/entradas.ts`: carga los secretos, arranca la app una vez por instancia y despacha las tareas por nombre.
 
 `npm run empaquetar:lambda` compila y arma `.lambda/` con `dist` y las dependencias de producción, sin `.env` ni otros secretos. Quita lo que no se carga en ejecución: PGlite y TypeScript, que npm instala como dependencias "peer" de drizzle y Swagger, más los tipos y los mapas de código. Pesa unos 46 MB sin comprimir; el límite de Lambda es 250 MB. Al final importa el paquete en un proceso aparte para comprobar que no falta ninguna dependencia. Terraform lo comprime en un zip al desplegar.
 
-**Secretos.** Con `SSM_RUTA_SECRETOS` (en AWS, `/reservas/prod`), antes de importar la app, la función carga como variables de entorno los parámetros de SSM Parameter Store que hay bajo esa ruta: `/reservas/prod/DATABASE_URL` se vuelve `DATABASE_URL`. Los `SecureString` llegan descifrados. Lo hace en `src/lambda/secretos.ts`, una vez por arranque en frío, y no pisa las variables que ya puso Terraform. Así los secretos no aparecen en la configuración de la función ni en el estado de Terraform.
+**Secretos.** Con `SSM_RUTA_SECRETOS` (en AWS, `/reservas/prod` para la API y `/reservas/notificaciones` para el servicio), antes de importar la app, la función carga como variables de entorno los parámetros de SSM Parameter Store que hay bajo esa ruta: `/reservas/prod/DATABASE_URL` se vuelve `DATABASE_URL`. Los `SecureString` llegan descifrados. Lo hace en `src/lambda/secretos.ts`, una vez por arranque en frío, y no pisa las variables que ya puso Terraform. Así los secretos no aparecen en la configuración de la función ni en el estado de Terraform.
 
 Variables propias de Lambda (las demás son las mismas de siempre):
 
@@ -357,7 +377,8 @@ Variables propias de Lambda (las demás son las mismas de siempre):
 |---|---|---|
 | `SSM_RUTA_SECRETOS` | `/reservas/prod` | De dónde cargar los secretos al arrancar |
 | `TAREAS_PROGRAMADAS` | `off` | No registra los temporizadores de `@nestjs/schedule` |
-| `OUTBOX_RELAY` | `off` | El relay no revisa la cola por su cuenta; lo corre la tarea `enviar-correos` |
+| `OUTBOX_RELAY` | `off` | Ni el relay ni el worker de webhooks revisan la cola por su cuenta; los corren las tareas `enviar-avisos` y `enviar-correos` |
+| `NOTIFICACIONES_URL` | la URL del servicio + `eventos` | A dónde envía la API sus eventos (solo la API) |
 | `FESTIVOS_SINCRONIZAR_AL_ARRANCAR` | `false` | No descarga festivos en cada arranque en frío |
 | `DATABASE_POOL_MAX` | `2` | Cada instancia atiende una petición a la vez |
 | `DATABASE_CA_CERT` | el PEM | Acepta el certificado como texto, además de como ruta a un archivo |
@@ -369,6 +390,7 @@ evals/                 evaluación del asistente con un modelo real (npm run eva
 scripts/               empaquetado para AWS Lambda (npm run empaquetar:lambda) y fronteras entre módulos (npm run modulos)
 src/
 ├── lambda.ts          manejadores de AWS Lambda: http y tareas (lambda/ tiene el adaptador y la lista de tareas)
+├── servicio-notificaciones/ el servicio de notificaciones: su app, su main y sus manejadores de Lambda
 ├── config/            variables de entorno validadas con Zod
 ├── database/          conexión a PostgreSQL, esquema de Drizzle, consultas de reservas vigentes y almacén de claves de idempotencia
 ├── health/            /health y /ready
@@ -386,7 +408,7 @@ src/
 
 ### Monolito modular
 
-Cada módulo tiene un `index.ts` con su API pública, y otro módulo solo puede importar desde ahí. `comun`, `config`, `database` y `nucleo/dominio` son el núcleo compartido: los usa cualquiera y no dependen de ningún módulo. `test/arquitectura.spec.ts` verifica esas reglas y que no haya ciclos entre módulos; corre con `npm test`. El diagrama de dependencias y el análisis de qué módulo se podría separar están en [`docs/arquitectura-modulos.md`](../docs/arquitectura-modulos.md); `npm run modulos` lo regenera.
+Cada módulo tiene un `index.ts` con su API pública, y otro módulo solo puede importar desde ahí. `comun`, `config`, `database` y `nucleo/dominio` son el núcleo compartido: los usa cualquiera y no dependen de ningún módulo. `test/arquitectura.spec.ts` verifica esas reglas, que no haya ciclos entre módulos y que el servicio de notificaciones no alcance ningún módulo del monolito; corre con `npm test`. El diagrama de dependencias y el análisis de qué módulo se podría separar están en [`docs/arquitectura-modulos.md`](../docs/arquitectura-modulos.md); `npm run modulos` lo regenera.
 
 ### Arquitectura del núcleo (hexagonal)
 

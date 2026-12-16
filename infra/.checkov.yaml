@@ -24,7 +24,7 @@ skip-check:
   - CKV_AWS_50 # X-Ray: las tareas superarían su capa gratuita; las trazas van a NestJS Observe.
   - CKV_AWS_310 # Origen de respaldo en CloudFront: un segundo bucket para una app estática.
   # --- Diseño ---
-  - CKV_AWS_258 # URL de función sin IAM: la API es pública a propósito; cada ruta exige el token de Supabase.
+  - CKV_AWS_258 # URL de función sin IAM: la API es pública a propósito; cada ruta exige el token de Supabase. El servicio de notificaciones exige la firma del monolito en cada evento.
   - CKV_AWS_301 # Lambda invocable por cualquiera: solo por su URL (invoked_via_function_url), por lo mismo.
   - CKV2_AWS_42 # Certificado propio en CloudFront: requiere un dominio; se usa el de cloudfront.net.
   - CKV_AWS_174 # TLS 1.2 mínimo en CloudFront: con el certificado de cloudfront.net no se puede fijar; llega con el dominio propio.

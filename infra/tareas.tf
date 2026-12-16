@@ -28,9 +28,12 @@ resource "aws_iam_role_policy" "horarios" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
-      Effect   = "Allow"
-      Action   = "lambda:InvokeFunction"
-      Resource = aws_lambda_function.tareas.arn
+      Effect = "Allow"
+      Action = "lambda:InvokeFunction"
+      Resource = [
+        aws_lambda_function.tareas.arn,
+        aws_lambda_function.notificaciones_tareas.arn,
+      ]
     }]
   })
 }

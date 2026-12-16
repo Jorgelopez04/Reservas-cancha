@@ -2,20 +2,22 @@ import type { ConfigService } from '@nestjs/config';
 import { LogMailTransport, ResendTransport } from '@nestjs/mail';
 import {
   destinoDeCorreo,
+  type EntornoDeCorreo,
   opcionesDeCorreo,
   opcionesDeOutbox,
 } from './correo.js';
-import { type Entorno, esquemaEntorno } from './entorno.js';
+import { esquemaEntorno } from './entorno.js';
 
 function config(variables: Record<string, string> = {}) {
   const entorno = esquemaEntorno.parse({
     DATABASE_URL: 'postgresql://usuario:clave@localhost:5432/postgres',
     SUPABASE_URL: 'https://proyecto.supabase.co',
+    NOTIFICACIONES_SECRETO: `whsec_${Buffer.alloc(32, 1).toString('base64')}`,
     ...variables,
   });
   return {
-    get: (clave: keyof Entorno) => entorno[clave],
-  } as unknown as ConfigService<Entorno, true>;
+    get: (clave: keyof EntornoDeCorreo) => entorno[clave],
+  } as unknown as ConfigService<EntornoDeCorreo, true>;
 }
 
 describe('configuración de correo', () => {
