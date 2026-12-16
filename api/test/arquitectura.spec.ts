@@ -39,6 +39,7 @@ describe('Arquitectura: fronteras entre módulos', () => {
   it.each([
     ['main.ts', '(raíz)'],
     ['lambda/aplicacion.ts', 'lambda'],
+    ['servicio-notificaciones/main.ts', 'servicio-notificaciones'],
     ['database/esquema.ts', 'database'],
     ['nucleo/dominio/tiempo.ts', 'nucleo/dominio'],
     ['nucleo/reservas/adaptadores/almacen.drizzle.ts', 'nucleo/reservas'],
@@ -47,7 +48,7 @@ describe('Arquitectura: fronteras entre módulos', () => {
     expect(moduloDe(archivo)).toBe(modulo);
   });
 
-  it('detecta un import que se salta el index.ts y un ciclo', () => {
+  it('detecta un import que se salta el index.ts, un ciclo y una fuga del servicio', () => {
     const conFallas = analizar(
       resolve(import.meta.dirname, 'soporte/arquitectura-con-fallas'),
     );
@@ -55,6 +56,7 @@ describe('Arquitectura: fronteras entre módulos', () => {
       'comun/util.ts importa modulos/a/index.ts: el núcleo compartido no depende de los módulos',
       'modulos/a/servicio.ts importa modulos/b/interno.ts: entra a modulos/b solo por modulos/b/index.ts',
       'ciclo: modulos/a -> modulos/b -> modulos/a',
+      'el servicio de notificaciones alcanza modulos/a: servicio-notificaciones/main.ts -> modulos/a/index.ts',
     ]);
   });
 });

@@ -27,3 +27,13 @@ output "ruta_secretos" {
   description = "Ruta de SSM donde van los secretos de la API."
   value       = var.ruta_secretos
 }
+
+output "notificaciones_url" {
+  description = "Dirección del servicio de notificaciones (sus sondeos: <esta>/ready)."
+  value       = trimsuffix(aws_lambda_function_url.notificaciones.function_url, "/")
+}
+
+output "ruta_secretos_notificaciones" {
+  description = "Ruta de SSM donde van los secretos del servicio de notificaciones."
+  value       = var.ruta_secretos_notificaciones
+}

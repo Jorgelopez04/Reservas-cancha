@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { defineConfig } from 'vitest/config';
 
@@ -28,6 +29,8 @@ export default defineConfig({
       FESTIVOS_SINCRONIZAR_AL_ARRANCAR: 'false',
       // Las pruebas ejecutan el relay del outbox cuando lo necesitan.
       OUTBOX_RELAY: 'off',
+      // Con el que se firman los eventos para el servicio de notificaciones.
+      NOTIFICACIONES_SECRETO: `whsec_${randomBytes(32).toString('base64')}`,
     },
   },
 });

@@ -3,7 +3,6 @@ import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import { IdempotencyModule } from '@nestjs/idempotency';
-import { MailModule } from '@nestjs/mail';
 import { OutboxModule, OutboxStorage } from '@nestjs/outbox';
 import { fromDrizzle, PostgresOutboxStore } from '@nestjs/outbox/postgres';
 import { ResilienceModule } from '@nestjs/resilience';
@@ -11,10 +10,10 @@ import { ScheduleModule } from '@nestjs/schedule';
 import { StorageModule } from '@nestjs/storage';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { LimitePeticionesGuard } from './comun/limite-peticiones.js';
-import { AvisosModule } from './comun/avisos/notificador.js';
+import { AvisosModule } from './comun/avisos/avisos.module.js';
 import { RelojModule } from './comun/reloj.js';
 import { opcionesDeAlmacenamiento } from './config/almacenamiento.js';
-import { opcionesDeCorreo, opcionesDeOutbox } from './config/correo.js';
+import { opcionesDeOutbox } from './config/correo.js';
 import { type Entorno, esquemaEntorno } from './config/entorno.js';
 import { AlmacenIdempotencia } from './database/almacen-idempotencia.js';
 import type { BaseDeDatos } from './database/base-de-datos.js';
@@ -28,7 +27,6 @@ import {
 import { AsistenteModule } from './modulos/asistente/index.js';
 import { DeudasModule } from './modulos/deudas/index.js';
 import { FestivosModule } from './modulos/festivos/index.js';
-import { NotificacionesModule } from './modulos/notificaciones/index.js';
 import { PagosModule } from './modulos/pagos/index.js';
 import { PermisosGuard, PermisosModule } from './modulos/permisos/index.js';
 import { UsuariosModule } from './modulos/usuarios/index.js';
@@ -107,14 +105,9 @@ import { AsistenciaModule } from './nucleo/asistencia/index.js';
       lockTtl: '30s',
       retryAfter: '2s',
     }),
-    // Correos: Resend con la API key; sin ella, en desarrollo, el log.
-    MailModule.forRootAsync({
-      inject: [ConfigService],
-      useFactory: (config: ConfigService<Entorno, true>) =>
-        opcionesDeCorreo(config),
-    }),
-    // Outbox transaccional: los correos se guardan en la misma transacción
-    // que el hecho (PostgresOutboxStore) y el relay los entrega después.
+    // Outbox transaccional: los eventos para notificaciones se guardan en
+    // la misma transacción que el hecho (PostgresOutboxStore) y el relay
+    // los pasa a @nestjs/webhooks, que los envía al servicio.
     OutboxModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService<Entorno, true>) =>
@@ -138,7 +131,6 @@ import { AsistenciaModule } from './nucleo/asistencia/index.js';
     PagosModule,
     DeudasModule,
     AsistenteModule,
-    NotificacionesModule,
     FestivosModule,
   ],
   providers: [

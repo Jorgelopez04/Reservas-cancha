@@ -6,17 +6,25 @@ La API corre en AWS Lambda y la app web en S3 + CloudFront. La base de datos, la
 Navegador ──► CloudFront ──► S3 (app web, privado)
     │
     └──────► URL de la función ──► Lambda reservas-http ──► Supabase (PostgreSQL)
-                                          ▲
-EventBridge Scheduler (9 horarios) ──► Lambda reservas-tareas
-                                          │
-              SSM Parameter Store ◄───────┘ secretos, al arrancar en frío
+                                          ▲                        ▲
+EventBridge Scheduler (8 horarios) ──► Lambda reservas-tareas      │
+                                          │                        │
+                         eventos firmados ▼                        │
+                  URL ──► Lambda reservas-notificaciones-http ─────┤
+                                                                   │
+EventBridge Scheduler (2 horarios) ──► Lambda reservas-notificaciones-tareas ──► Resend
+
+SSM Parameter Store: secretos de cada proceso en su ruta, al arrancar en frío
 ```
+
+El monolito (`reservas-*`) y el servicio de notificaciones (`reservas-notificaciones-*`) usan el mismo paquete. Cada uno tiene su rol y su ruta de secretos: `/reservas/prod` y `/reservas/notificaciones`.
 
 | Archivo | Qué crea |
 |---|---|
 | `arranque/` | El bucket donde Terraform guarda su estado y los roles con que GitHub Actions entra a AWS (OIDC). Se aplica una sola vez, a mano. |
 | `api.tf` | Las funciones `reservas-http` y `reservas-tareas` (mismo paquete), la URL pública de la primera, su rol con permisos mínimos y sus logs (14 días). |
 | `tareas.tf` | Un horario de EventBridge Scheduler por tarea programada, en hora de Colombia. La lista sale de la API (`api/src/lambda/programacion.json`). |
+| `notificaciones.tf` | El servicio de notificaciones: las funciones `reservas-notificaciones-http` (con URL pública, que exige la firma de la API en cada evento) y `reservas-notificaciones-tareas`, su rol, sus logs y sus horarios (`api/src/servicio-notificaciones/programacion.json`). La API recibe su dirección en `NOTIFICACIONES_URL`. |
 | `secretos.tf` | Solo `API_URL_PUBLICA` en SSM. Los demás secretos los subes tú (ver abajo): Terraform nunca conoce sus valores. |
 | `web.tf` | El bucket privado de la app web y su distribución de CloudFront, que es lo único que puede leerlo. |
 | `presupuesto.tf` | Alerta por correo al 80 % de USD 1 al mes, y cuando AWS pronostica que el mes lo va a superar. |
@@ -25,7 +33,7 @@ EventBridge Scheduler (9 horarios) ──► Lambda reservas-tareas
 
 Pensado para costar USD 0 con el tráfico de un portafolio:
 
-- **Lambda**: dentro de lo que AWS da gratis cada mes (un millón de invocaciones). Las tareas suman unas 200 000 al mes.
+- **Lambda**: dentro de lo que AWS da gratis cada mes (un millón de invocaciones). Las tareas de los dos procesos suman unas 260 000 al mes.
 - **URL de la función** en vez de API Gateway: no cuesta nada aparte de Lambda. API Gateway cobraría al terminar el periodo gratuito.
 - **CloudFront, EventBridge Scheduler, SSM Parameter Store** (parámetros estándar, llave `aws/ssm`) y **los dos primeros presupuestos**: gratis en estos volúmenes.
 - **S3** (el estado y la app web, unos pocos MB) y **CloudWatch Logs** (14 días): centavos o nada.
@@ -77,6 +85,15 @@ terraform -chdir=infra init -backend-config="bucket=reservas-tfstate-<cuenta>"
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File infra/subir-secretos.ps1
+```
+
+   El servicio de notificaciones tiene los suyos en otra ruta: copia `infra/secretos-notificaciones.env.example` como `infra/secretos-notificaciones.env`. `NOTIFICACIONES_SECRETO` va en los dos archivos con el mismo valor, distinto al de desarrollo. Este comando lo genera y lo agrega a los dos sin mostrarlo:
+
+```powershell
+$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); $s = "NOTIFICACIONES_SECRETO=whsec_$([Convert]::ToBase64String($b))"; Add-Content infra/secretos.env $s; Add-Content infra/secretos-notificaciones.env $s; Remove-Variable b, s
+```
+```powershell
+powershell -ExecutionPolicy Bypass -File infra/subir-secretos.ps1 -Archivo infra/secretos-notificaciones.env -Ruta /reservas/notificaciones
 ```
 
 5. **Empaquetar la API y desplegar**. Terraform muestra el plan y pide confirmación:

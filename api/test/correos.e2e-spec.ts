@@ -7,9 +7,10 @@ import { ReembolsosService } from '../src/modulos/pagos/reembolsos.service.js';
 import { type AppDePrueba, crearAppDePrueba } from './soporte/app-de-prueba.js';
 
 /**
- * Paso 10: correos al cliente por el outbox. Las transacciones dejan el
- * mensaje; `entregarCorreos()` corre el relay y los correos llegan al buzón
- * en memoria. Reloj fijo el miércoles 10 de marzo de 2027 a las 10:00
+ * Paso 10: correos al cliente por el outbox. Desde el paso 23 los envía el
+ * servicio de notificaciones: las transacciones del monolito dejan el
+ * evento, `enviarAvisos()` lo lleva al servicio como webhook firmado y
+ * `entregarCorreos()` hace todo el camino hasta el buzón en memoria. Reloj fijo el miércoles 10 de marzo de 2027 a las 10:00
  * (Bogotá); cada prueba usa un cliente nuevo y filtra su buzón por correo.
  */
 const AHORA = new Date('2027-03-10T15:00:00Z');
@@ -111,10 +112,12 @@ describe('Correos (e2e)', () => {
     return { ...cliente, deudaId: body.deudaId as string };
   }
 
+  /** Lo que espera en el outbox del servicio, en el orden en que llegó. */
   const mensajesEnOutbox = async (clave: string) =>
     (
       await prueba.pg.query<{ topic: string }>(
-        `select topic from nest_outbox.messages where key = $1 order by seq`,
+        `select topic from notificaciones_outbox.messages
+         where key = $1 order by seq`,
         [clave],
       )
     ).rows.map((m) => m.topic);
@@ -123,9 +126,11 @@ describe('Correos (e2e)', () => {
   it('el pago aprobado envía la confirmación una sola vez, con los datos del turno', async () => {
     const ana = await reservaPagada('Ana', '2027-03-13', '08:00');
 
-    // Mientras el relay no corre, el correo solo está en el outbox.
+    // Mientras los avisos no se entregan, el correo no sale.
     expect(buzon(ana.email)).toEqual([]);
-    // Cada evento lleva los datos: notificaciones no lee la reserva.
+    // Los eventos llegan al servicio con los datos: no lee la reserva.
+    await prueba.enviarAvisos();
+    expect(buzon(ana.email)).toEqual([]);
     expect(await mensajesEnOutbox(ana.reserva.id)).toEqual([
       'reserva.creada',
       'reserva.confirmada',
@@ -242,13 +247,14 @@ describe('Correos (e2e)', () => {
 
   // -------------------------------------------------------------
   describe('recordatorios', () => {
-    const encolar = () => prueba.app.get(Recordatorios).encolar();
+    const encolar = () => prueba.servicio.get(Recordatorios).encolar();
 
     it('pago que vence en 15 minutos: un solo recordatorio', async () => {
       const fer = await prueba.crearUsuario('Fer');
       const sinPagar = await reservar(fer.token, '2027-03-14', '08:00');
       // La agenda recibe "reserva creada", con los datos, y programa el
       // aviso. El relay borra del outbox lo que entrega.
+      await prueba.enviarAvisos();
       expect(await mensajesEnOutbox(sinPagar.id)).toEqual(['reserva.creada']);
       await prueba.entregarCorreos();
 
@@ -295,6 +301,7 @@ describe('Correos (e2e)', () => {
       );
       await encolar();
       await pagar(gabi.token, pagaTarde.id);
+      await prueba.enviarAvisos();
       expect(await mensajesEnOutbox(pagaTarde.id)).toEqual([
         'reserva.recordatorio_pago',
         'reserva.confirmada',
@@ -366,9 +373,10 @@ describe('Correos (e2e)', () => {
   // -------------------------------------------------------------
   describe('entrega', () => {
     it('un fallo pasajero de Resend se reintenta; uno permanente va a dead letters', async () => {
-      const relay = prueba.app.get(OutboxRelay);
+      const relay = prueba.servicio.get(OutboxRelay);
 
       const juli = await reservaPagada('Juli', '2027-03-16', '08:00');
+      await prueba.enviarAvisos();
       prueba.correos.failNext(
         new MailProviderError({ provider: 'resend', status: 503 }),
       );
@@ -386,11 +394,12 @@ describe('Correos (e2e)', () => {
       expect(asuntos(juli.email)).toEqual(['Tu reserva está confirmada']);
 
       const kike = await reservaPagada('Kike', '2027-03-16', '09:00');
+      await prueba.enviarAvisos();
       prueba.correos.failNext(
         new MailProviderError({ provider: 'resend', status: 422 }),
       );
       expect(await relay.runOnce()).toMatchObject({ deadLettered: 1 });
-      const [muerto] = await prueba.app
+      const [muerto] = await prueba.servicio
         .get(OutboxDeadLetters)
         .list({ key: kike.reserva.id });
       expect(muerto).toMatchObject({

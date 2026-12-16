@@ -18,6 +18,8 @@ locals {
     FESTIVOS_SINCRONIZAR_AL_ARRANCAR = "false"
     DATABASE_POOL_MAX                = "2"
     CORS_ORIGENES                    = join(",", concat(["https://${aws_cloudfront_distribution.web.domain_name}"], var.origenes_extra))
+    # A dónde envía el monolito sus eventos firmados (notificaciones.tf).
+    NOTIFICACIONES_URL = "${aws_lambda_function_url.notificaciones.function_url}eventos"
   }
 }
 

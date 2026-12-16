@@ -1,6 +1,6 @@
 # Arquitectura: monolito modular
 
-La API es un solo proceso de NestJS dividido en módulos con fronteras explícitas. Es el punto de partida de la fase 4: antes de sacar un módulo como microservicio, cada uno tiene que hablar con los demás solo por una API pública, sin ciclos.
+La API es un monolito de NestJS dividido en módulos con fronteras explícitas. Es el punto de partida de la fase 4: antes de sacar un módulo como microservicio, cada uno tiene que hablar con los demás solo por una API pública, sin ciclos. Desde el paso 23, notificaciones corre en su propio proceso (ver al final).
 
 ## Las piezas
 
@@ -10,7 +10,7 @@ La API es un solo proceso de NestJS dividido en módulos con fronteras explícit
 | Núcleo de reservas | `nucleo/*` | Disponibilidad, reservas, recursos, tarifas y asistencia. Disponibilidad y reservas siguen la arquitectura hexagonal: puertos y adaptadores |
 | Negocios | `negocios/*` | Las reglas propias de cada tipo de negocio. Hoy, canchas |
 | Módulos de soporte | `modulos/*` | Autenticación, permisos, usuarios, pagos, deudas, festivos, notificaciones y el asistente de IA |
-| Aplicación | `app.module.ts`, `main.ts`, `lambda/` | Arma la app con los módulos. Nadie depende de ella |
+| Aplicación | `app.module.ts`, `main.ts`, `lambda/`, `servicio-notificaciones/` | Arma cada app con sus módulos: el monolito y el servicio de notificaciones. Nadie depende de ella |
 
 Cada módulo tiene un `index.ts` con su API pública: lo único que otro módulo puede importar.
 
@@ -20,6 +20,7 @@ Cada módulo tiene un `index.ts` con su API pública: lo único que otro módulo
 2. El núcleo compartido no depende de ningún módulo, y el dominio no depende de nada fuera de sí mismo.
 3. Nadie depende de la aplicación.
 4. No hay ciclos entre módulos.
+5. Desde los puntos de entrada del servicio de notificaciones solo se alcanza notificaciones y el núcleo compartido, import tras import: ningún módulo del monolito entra en su proceso.
 
 `api/test/arquitectura.spec.ts` las verifica en cada `npm test`, también en el CI. Si un import rompe una regla, la prueba dice cuál archivo y por qué. Las pruebas (`*.spec.ts`) pueden mirar por dentro de los módulos.
 
@@ -111,6 +112,9 @@ Los módulos ya no se acoplan por código, pero todos usan una sola base. Para s
 | `festivos` | festivos | ninguno (los demás pasan por su servicio) |
 | `asistente_conversaciones`, `asistente_mensajes` | asistente | ninguno |
 | `notificaciones_recordatorios` | notificaciones | ninguno |
+| esquema `nest_outbox` | el monolito (sus eventos) | ninguno |
+| esquema `nest_webhooks` | el monolito (destino, envíos e intentos) | ninguno |
+| esquema `notificaciones_outbox` | notificaciones (eventos recibidos, recordatorios y correos) | ninguno |
 
 `reservas` es el centro: cuatro módulos cambian su estado. "Avisos" es el `Notificador` del núcleo compartido (`comun/avisos`): lee esas tablas dentro de la transacción del hecho para armar el evento. Notificaciones ya no lee ni escribe ninguna tabla ajena.
 
@@ -118,7 +122,7 @@ Los módulos ya no se acoplan por código, pero todos usan una sola base. Para s
 
 | Módulo | A favor | En contra |
 |---|---|---|
-| Notificaciones | Autosuficiente desde el paso 22: recibe eventos con datos por el outbox, tiene su propia tabla y nadie depende de él | Lo que se separa es el transporte: el outbox entrega en el mismo proceso, y como servicio los eventos tendrían que viajar por red |
+| Notificaciones | Autosuficiente desde el paso 22: recibe eventos con datos, tiene su propia tabla y nadie depende de él. **Separado en el paso 23** | Los eventos viajan por red: hacen falta firma, reintentos y tolerar el desorden |
 | Asistente de IA | Sus tablas son solo suyas; se escala y se cobra distinto (llama a la API de Claude) | Usa en proceso los servicios de seis módulos: como servicio aparte, cada herramienta sería una llamada por red a la API |
 | Festivos | Aislado: sus tablas son suyas y los demás lo usan por su servicio | Es muy pequeño; separarlo enseña poco |
 
@@ -136,3 +140,36 @@ Antes, cada correo volvía a leer la reserva o la deuda justo antes de enviarse,
 **Consistencia eventual, aceptada a propósito.** Cada correo cuenta lo que pasó en su momento. Si se paga y el administrador cancela segundos después, al cliente le llegan la confirmación y después la cancelación (los eventos de una misma reserva salen en orden). Un recordatorio de pago ya encolado sale aunque el pago llegue segundos después; uno que todavía no se encolaba se anula. Es el comportamiento normal de un sistema por eventos, y es lo que permite separarlo sin que dependa de que el monolito responda.
 
 **El contrato es público.** Cambiar la forma de un evento obliga a actualizar juntos al que lo publica y al que lo consume. Agregar un campo opcional no rompe a nadie.
+
+## Servicio de notificaciones (paso 23)
+
+Notificaciones es ahora un proceso aparte: otra app de Nest (`NotificacionesAppModule`) en el mismo repositorio, con su propio `main`, sus propias funciones de Lambda y su propio outbox. Comparte con el monolito el código del núcleo compartido, las dependencias y el CI, pero no su proceso.
+
+```mermaid
+flowchart LR
+  subgraph monolito["Monolito"]
+    hecho["Transacción del hecho"] --> outbox1[("nest_outbox")]
+    outbox1 --> relay1["Relay"] --> envios[("nest_webhooks")]
+    envios --> worker["Worker de webhooks"]
+  end
+  worker -- "POST /eventos firmado (Standard Webhooks)" --> eventos
+  subgraph servicio["Servicio de notificaciones"]
+    eventos["EventosController"] --> outbox2[("notificaciones_outbox")]
+    outbox2 --> relay2["Relay"] --> agenda["Agenda"] & correos["Correos"]
+    agenda --> recordatorios[("notificaciones_recordatorios")]
+    tarea["Tarea de cada minuto"] --> outbox2
+  end
+  correos --> resend["Resend"]
+```
+
+- **El monolito envía cada evento como un webhook firmado.** El `Notificador` ya no deja el evento en el outbox directamente: lo despacha con `@nestjs/webhooks` dentro de la misma transacción del hecho. Después del commit, el relay lo pasa a `nest_webhooks` y el worker lo envía firmado con HMAC-SHA256 (Standard Webhooks: encabezados `webhook-id`, `webhook-timestamp` y `webhook-signature`). Si el servicio no responde, reintenta con espera creciente durante unos dos días.
+- **El destino es fijo y lo dice el entorno.** En `@nestjs/webhooks` los destinos son filas de la base; aquí hay uno solo. Al arrancar, `DestinoDeNotificaciones` lo deja con la URL (`NOTIFICACIONES_URL`), todos los tipos del contrato y el secreto (`NOTIFICACIONES_SECRETO`), y lo reactiva si quedó desactivado.
+- **El servicio verifica y guarda, después procesa.** `POST /eventos` revisa la firma sobre el cuerpo original y que no tenga más de 5 minutos; si no, responde 401. Un evento válido se guarda en el outbox del servicio, con su reserva o deuda como clave, en la misma transacción que marca su id como recibido: si el monolito lo reenvía, no se guarda dos veces. Los handlers (agenda y correos) son los mismos del paso 22.
+- **El desorden se tolera.** Los webhooks no garantizan el orden: con un reintento, la confirmación de una reserva puede llegar antes que su creación. La agenda ya no depende del orden: anular un recordatorio que aún no existe deja una fila anulada sin datos, y el evento que llega después ya no lo programa. Dentro del servicio, los eventos de una misma reserva se procesan en el orden en que llegaron.
+- **Su frontera se verifica.** La regla 5 recorre los imports desde `servicio-notificaciones/main.ts` y `servicio-notificaciones/lambda.ts`, también los `import()` dinámicos: si alguno llevara a un módulo del monolito, `npm test` falla y muestra el camino.
+
+**Lo que comparten todavía: la base.** Los dos procesos usan la misma base de Supabase, cada uno con sus esquemas: el monolito no toca `notificaciones_recordatorios` ni `notificaciones_outbox`, y el servicio no toca las tablas del núcleo. Separar la base (un rol de PostgreSQL por proceso, o otra base) es el siguiente paso posible; hoy el código ya no depende de compartirla.
+
+**En desarrollo** son dos procesos: `npm run start:dev` (la API, que compila todo) y, en otra terminal, `npm run start:notificaciones:dev` (el servicio, en el puerto 3001). Los dos leen `api/.env`. **En AWS** son dos funciones más con el mismo paquete (`infra/notificaciones.tf`), con su propio rol y su propia ruta de secretos en SSM (`/reservas/notificaciones`): el servicio no puede leer las llaves de pagos ni de Anthropic, ni el monolito las suyas.
+
+**En las pruebas** corren las dos apps sobre el mismo PGlite. El transporte de webhooks del monolito no sale a la red: entrega cada webhook al servicio de prueba con su firma, y el servicio responde como en producción. `test/servicio-notificaciones.e2e-spec.ts` prueba la entrada del servicio (firma, repetidos, tipos desconocidos, desorden) y el registro del destino.

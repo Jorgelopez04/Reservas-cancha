@@ -6,6 +6,11 @@ import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
 import { OutboxRelay } from '@nestjs/outbox';
 import { InMemoryDisk, STORAGE_MODULE_OPTIONS } from '@nestjs/storage';
 import { Test } from '@nestjs/testing';
+import {
+  InMemoryWebhookTransport,
+  WebhookTransport,
+  WebhookWorker,
+} from '@nestjs/webhooks';
 import { drizzle } from 'drizzle-orm/pglite';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
@@ -31,6 +36,11 @@ import {
   type PedidoAlModelo,
 } from '../../src/modulos/asistente/modelo.js';
 import { RELOJ, type Reloj } from '../../src/comun/reloj.js';
+import {
+  configurarServicio,
+  opcionesDelServicio,
+} from '../../src/servicio-notificaciones/configurar.js';
+import { NotificacionesAppModule } from '../../src/servicio-notificaciones/notificaciones-app.module.js';
 import { crearBaseDePrueba } from './base-de-prueba.js';
 import { crearEmisorDeTokens } from './tokens-de-prueba.js';
 
@@ -127,10 +137,65 @@ export function crearAlmacenDePrueba() {
   });
 }
 
+/** Repite `vuelta` hasta que no haga nada; falla si no termina. */
+async function hastaVaciar(vuelta: () => Promise<number>) {
+  for (let i = 0; i < 20; i++) {
+    if ((await vuelta()) === 0) return;
+  }
+  throw new Error('La cola no se vació en 20 vueltas');
+}
+
+/**
+ * El servicio de notificaciones, en el mismo PGlite y con el mismo reloj que
+ * el monolito. Los correos quedan en `correos` en vez de ir a Resend.
+ */
+async function crearServicioDePrueba(
+  db: ReturnType<typeof drizzle>,
+  reloj: RelojFalso,
+  correos: InMemoryMailTransport,
+) {
+  const modulo = await Test.createTestingModule({
+    imports: [NotificacionesAppModule],
+  })
+    .overrideProvider(getDrizzleToken())
+    .useValue(db)
+    .overrideProvider(RELOJ)
+    .useValue(reloj)
+    .overrideProvider(MailTransport)
+    .useValue(correos)
+    .compile();
+  const servicio: INestApplication<App> = modulo.createNestApplication(
+    opcionesDelServicio(),
+  );
+  configurarServicio(servicio);
+  await servicio.init();
+  return servicio;
+}
+
+/**
+ * Los webhooks del monolito no salen a la red: cada uno llega al servicio
+ * de prueba por su ruta, con los mismos encabezados y el mismo cuerpo
+ * firmado, y el servicio responde como lo haría en producción.
+ */
+function webhooksHacia(servicio: INestApplication<App>) {
+  return new InMemoryWebhookTransport().respondWith(async (peticion) => {
+    const respuesta = await request(servicio.getHttpServer())
+      .post(new URL(peticion.url).pathname)
+      .set(peticion.headers)
+      .send(peticion.body);
+    return {
+      statusCode: respuesta.status,
+      headers: respuesta.headers as Record<string, string>,
+      body: respuesta.text,
+    };
+  });
+}
+
 /**
  * La app completa (guards, validación, módulos) sobre PGlite, con tokens
  * firmados por una clave de prueba, Nager.Date simulado, fotos en memoria
- * y, por defecto, la pasarela de pagos simulada.
+ * y, por defecto, la pasarela de pagos simulada. Al lado corre el servicio
+ * de notificaciones, que recibe los eventos del monolito.
  */
 export async function crearAppDePrueba<
   P extends PasarelaDePagos = PasarelaSimulada,
@@ -143,13 +208,16 @@ export async function crearAppDePrueba<
   const almacen = crearAlmacenDePrueba();
   const correos = new InMemoryMailTransport();
   const modelo = new ModeloFalso();
+  const db = drizzle({ client: pg });
+  const servicio = await crearServicioDePrueba(db, reloj, correos);
+  const avisos = webhooksHacia(servicio);
 
   const modulo = await Test.createTestingModule({
     imports: [AppModule],
     controllers: opciones.controladoresExtra ?? [],
   })
     .overrideProvider(getDrizzleToken())
-    .useValue(drizzle({ client: pg }))
+    .useValue(db)
     .overrideProvider(VERIFICADOR_TOKENS)
     .useValue(emisor.verificador)
     .overrideProvider(FUENTE_FESTIVOS)
@@ -160,8 +228,8 @@ export async function crearAppDePrueba<
     .useValue(pasarela)
     .overrideProvider(MODELO_ASISTENTE)
     .useValue(modelo)
-    .overrideProvider(MailTransport)
-    .useValue(correos)
+    .overrideProvider(WebhookTransport)
+    .useValue(avisos)
     .overrideProvider(STORAGE_MODULE_OPTIONS)
     .useValue({
       default: DISCO_EVIDENCIAS,
@@ -189,20 +257,34 @@ export async function crearAppDePrueba<
   }
 
   /**
-   * Corre el relay del outbox (apagado en las pruebas) hasta vaciarlo: los
-   * correos que dejaron las transacciones llegan a `correos`.
+   * Lo que en ejecución hace el monolito de fondo (apagado en las pruebas):
+   * el relay pasa los eventos a @nestjs/webhooks y el worker los envía al
+   * servicio, que los deja en su outbox sin procesarlos todavía.
+   */
+  async function enviarAvisos() {
+    const relay = app.get(OutboxRelay);
+    const worker = app.get(WebhookWorker);
+    await hastaVaciar(
+      async () =>
+        (await relay.runOnce()).claimed + (await worker.runOnce()).claimed,
+    );
+  }
+
+  /**
+   * Los avisos llegan al servicio y su relay los procesa, hasta que no quede
+   * nada: los correos llegan a `correos`.
    */
   async function entregarCorreos() {
-    const relay = app.get(OutboxRelay);
-    for (let vuelta = 0; vuelta < 20; vuelta++) {
-      const { claimed } = await relay.runOnce();
-      if (claimed === 0) return;
-    }
-    throw new Error('El outbox no se vació en 20 vueltas');
+    const relay = servicio.get(OutboxRelay);
+    await hastaVaciar(async () => {
+      await enviarAvisos();
+      return (await relay.runOnce()).claimed;
+    });
   }
 
   async function cerrar() {
     await app.close();
+    await servicio.close();
     if (!pg.closed) await pg.close();
   }
 
@@ -214,7 +296,10 @@ export async function crearAppDePrueba<
     pasarela,
     almacen,
     correos,
+    servicio,
+    avisos,
     modelo,
+    enviarAvisos,
     entregarCorreos,
     firmar: emisor.firmar,
     crearUsuario,

@@ -3,6 +3,7 @@ import { esquemaEntorno } from './entorno.js';
 const entornoValido = {
   DATABASE_URL: 'postgresql://usuario:clave@localhost:5432/postgres',
   SUPABASE_URL: 'https://proyecto.supabase.co',
+  NOTIFICACIONES_SECRETO: `whsec_${Buffer.alloc(32, 7).toString('base64')}`,
 };
 
 describe('esquemaEntorno', () => {
@@ -109,6 +110,36 @@ describe('esquemaEntorno', () => {
       expect(() =>
         esquemaEntorno.parse({ ...entornoValido, NODE_ENV: 'production' }),
       ).toThrow('Obligatoria en producción');
+    });
+  });
+
+  describe('servicio de notificaciones', () => {
+    it('apunta por defecto al servicio local', () => {
+      expect(esquemaEntorno.parse(entornoValido).NOTIFICACIONES_URL).toBe(
+        'http://127.0.0.1:3001/eventos',
+      );
+    });
+
+    it('exige un secreto whsec_ de 32 bytes', () => {
+      const { NOTIFICACIONES_SECRETO: _omitido, ...sinSecreto } = entornoValido;
+      expect(() => esquemaEntorno.parse(sinSecreto)).toThrow();
+      expect(() =>
+        esquemaEntorno.parse({
+          ...entornoValido,
+          NOTIFICACIONES_SECRETO: 'whsec_corto',
+        }),
+      ).toThrow('Debe ser un secreto whsec_ de 32 bytes en base64');
+    });
+
+    it('en producción va por https y no permite webhooks a la red local', () => {
+      const resultado = esquemaEntorno.safeParse({
+        ...entornoValido,
+        NODE_ENV: 'production',
+        WEBHOOKS_PERMITIR_LOCAL: 'true',
+      });
+      const rutas = resultado.error?.issues.map((i) => i.path[0]);
+      expect(rutas).toContain('WEBHOOKS_PERMITIR_LOCAL');
+      expect(rutas).toContain('NOTIFICACIONES_URL');
     });
   });
 

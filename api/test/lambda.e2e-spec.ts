@@ -1,8 +1,12 @@
 import { SchedulerRegistry } from '@nestjs/schedule';
 import type { APIGatewayProxyEventV2, Context } from 'aws-lambda';
 import { crearManejadorHttp, type ManejadorHttp } from '../src/lambda/http.js';
-import { esTarea, PROGRAMACION } from '../src/lambda/programacion.js';
+import { tareas } from '../src/lambda.js';
+import { PROGRAMACION } from '../src/lambda/programacion.js';
 import { TAREAS } from '../src/lambda/tareas.js';
+import { tareas as tareasDelServicio } from '../src/servicio-notificaciones/lambda.js';
+import { PROGRAMACION as PROGRAMACION_DEL_SERVICIO } from '../src/servicio-notificaciones/programacion.js';
+import { TAREAS as TAREAS_DEL_SERVICIO } from '../src/servicio-notificaciones/tareas.js';
 import { type AppDePrueba, crearAppDePrueba } from './soporte/app-de-prueba.js';
 
 /**
@@ -152,31 +156,52 @@ describe('Puntos de entrada de AWS Lambda (e2e)', () => {
   });
 
   describe('tareas', () => {
-    it('cubre todas las tareas programadas de la app', () => {
-      // Con TAREAS_PROGRAMADAS=on (como en las pruebas), @nestjs/schedule
-      // registra cada @Interval y @Cron. Una tarea nueva debe agregarse a
-      // PROGRAMACION (y a TAREAS) para que corra en Lambda; el relay del
-      // outbox es la extra.
-      const registro = prueba.app.get(SchedulerRegistry);
-      const programadas =
-        registro.getIntervals().length + registro.getCronJobs().size;
-      expect(Object.keys(PROGRAMACION)).toHaveLength(programadas + 1);
-      const alfabetico = (a: string, b: string) => a.localeCompare(b);
-      expect(Object.keys(TAREAS).sort(alfabetico)).toEqual(
-        Object.keys(PROGRAMACION).sort(alfabetico),
-      );
-    });
+    // Con TAREAS_PROGRAMADAS=on (como en las pruebas), @nestjs/schedule
+    // registra cada @Interval y @Cron. Una tarea nueva debe agregarse a la
+    // programación de su proceso (y a sus tareas) para que corra en Lambda;
+    // la extra es la que vacía la cola (relay y worker).
+    it.each([
+      ['el monolito', () => prueba.app, PROGRAMACION, TAREAS],
+      [
+        'el servicio de notificaciones',
+        () => prueba.servicio,
+        PROGRAMACION_DEL_SERVICIO,
+        TAREAS_DEL_SERVICIO,
+      ],
+    ])(
+      'cubre todas las tareas programadas de %s',
+      (_, app, programacion, lista) => {
+        const registro = app().get(SchedulerRegistry);
+        const programadas =
+          registro.getIntervals().length + registro.getCronJobs().size;
+        expect(Object.keys(programacion)).toHaveLength(programadas + 1);
+        const alfabetico = (a: string, b: string) => a.localeCompare(b);
+        expect(Object.keys(lista).sort(alfabetico)).toEqual(
+          Object.keys(programacion).sort(alfabetico),
+        );
+      },
+    );
 
-    it('reconoce solo los nombres de PROGRAMACION', () => {
-      expect(esTarea('expirar-reservas')).toBe(true);
-      expect(esTarea('toString')).toBe(false);
-      expect(esTarea(undefined)).toBe(false);
+    it('rechaza una tarea que no está en la programación', async () => {
+      await expect(tareas({ tarea: 'toString' })).rejects.toThrow(
+        'Tarea desconocida: toString',
+      );
+      await expect(
+        tareasDelServicio({ tarea: 'expirar-reservas' }),
+      ).rejects.toThrow('Tarea desconocida: expirar-reservas');
     });
 
     it.each(Object.entries(TAREAS))(
       '%s corre sin errores',
       async (_, tarea) => {
         await expect(tarea(prueba.app)).resolves.not.toThrow();
+      },
+    );
+
+    it.each(Object.entries(TAREAS_DEL_SERVICIO))(
+      '%s (servicio) corre sin errores',
+      async (_, tarea) => {
+        await expect(tarea(prueba.servicio)).resolves.not.toThrow();
       },
     );
 
@@ -214,12 +239,16 @@ describe('Puntos de entrada de AWS Lambda (e2e)', () => {
       expect(
         await TAREAS['expirar-reservas'](prueba.app),
       ).toBeGreaterThanOrEqual(1);
-      // La agenda de notificaciones recibe las reservas creadas.
-      await TAREAS['enviar-correos'](prueba.app);
-      await TAREAS['encolar-recordatorios'](prueba.app);
-      expect(await TAREAS['enviar-correos'](prueba.app)).toBeGreaterThanOrEqual(
-        1,
-      );
+      // El monolito envía los eventos al servicio, y la agenda del servicio
+      // programa los recordatorios de las reservas creadas.
+      expect(await TAREAS['enviar-avisos'](prueba.app)).toMatchObject({
+        entregas: expect.any(Number) as number,
+      });
+      await TAREAS_DEL_SERVICIO['enviar-correos'](prueba.servicio);
+      await TAREAS_DEL_SERVICIO['encolar-recordatorios'](prueba.servicio);
+      expect(
+        await TAREAS_DEL_SERVICIO['enviar-correos'](prueba.servicio),
+      ).toBeGreaterThanOrEqual(1);
 
       const { rows } = await prueba.pg.query<{ estado: string }>(
         'select estado from reservas where id = $1',

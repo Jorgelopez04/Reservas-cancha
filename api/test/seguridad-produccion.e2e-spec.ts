@@ -8,6 +8,7 @@ vi.hoisted(() => {
   vi.stubEnv('SUPABASE_SECRET_KEY', 'sb_secret_prueba');
   vi.stubEnv('RESEND_API_KEY', 're_prueba');
   vi.stubEnv('PAGOS_PASARELA', 'wompi');
+  vi.stubEnv('NOTIFICACIONES_URL', 'https://notificaciones.ejemplo.co/eventos');
   vi.stubEnv('WOMPI_LLAVE_PUBLICA', 'pub_test_prueba');
   vi.stubEnv('WOMPI_LLAVE_PRIVADA', 'prv_test_prueba');
   vi.stubEnv('WOMPI_SECRETO_EVENTOS', 'test_events_prueba');

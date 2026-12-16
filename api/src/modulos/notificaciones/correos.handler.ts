@@ -10,11 +10,11 @@ import {
   type Contacto,
   type DeudaEnEvento,
   type PayloadDe,
+  type ReservaReembolsada,
   type ReservaEnEvento,
   TEMAS,
 } from '../../comun/avisos/contrato.js';
-import { destinoDeCorreo } from '../../config/correo.js';
-import type { Entorno } from '../../config/entorno.js';
+import { destinoDeCorreo, type EntornoDeCorreo } from '../../config/correo.js';
 import { type MensajeRecordatorio, TEMAS_RECORDATORIO } from './eventos.js';
 import { formatoFechaHora } from './formato.js';
 import {
@@ -54,7 +54,7 @@ export class CorreosHandler {
 
   constructor(
     private readonly mailer: Mailer,
-    private readonly config: ConfigService<Entorno, true>,
+    private readonly config: ConfigService<EntornoDeCorreo, true>,
   ) {}
 
   @OnOutboxMessage(TEMAS.reservaConfirmada, {
@@ -138,11 +138,7 @@ export class CorreosHandler {
     }: PayloadDe<typeof TEMAS.reembolsoTerminado>,
     ctx: OutboxHandlerContext,
   ) {
-    const concepto = reserva
-      ? `tu reserva de ${reserva.cancha} del ${formatoFechaHora(new Date(reserva.inicio), reserva.zona)}`
-      : esDeuda
-        ? 'un pago de tu deuda que no se pudo aplicar'
-        : 'un pago';
+    const concepto = conceptoDelReembolso(reserva, esDeuda);
     await this.enviar(ctx, cliente, ReembolsoCorreo, (para) => ({
       para,
       monto,
@@ -240,4 +236,16 @@ function datosReserva(reserva: ReservaEnEvento): DatosReserva {
 
 function datosDeuda(deuda: DeudaEnEvento): DatosDeuda {
   return { ...deuda, venceEn: new Date(deuda.venceEn) };
+}
+
+/** Qué se devolvió, en palabras del correo. */
+function conceptoDelReembolso(
+  reserva: ReservaReembolsada | null,
+  esDeuda: boolean,
+): string {
+  if (reserva) {
+    const cuando = formatoFechaHora(new Date(reserva.inicio), reserva.zona);
+    return `tu reserva de ${reserva.cancha} del ${cuando}`;
+  }
+  return esDeuda ? 'un pago de tu deuda que no se pudo aplicar' : 'un pago';
 }

@@ -22,8 +22,10 @@ export const AVISO_DEUDA_MS = 24 * 60 * 60 * 1000;
  * Un recordatorio solo se programa si hubo tiempo de avisar: una reserva
  * hecha 10 minutos antes de vencer no recibe "vence en 15 minutos".
  *
- * Programar y anular son idempotentes, y el outbox entrega en orden los
- * eventos de una misma reserva o deuda.
+ * Programar y anular son idempotentes y no dependen del orden: los eventos
+ * llegan por webhook y uno puede adelantarse a otro (una confirmación antes
+ * que la creación). Un recordatorio anulado antes de existir ya no se
+ * programa.
  */
 @Injectable()
 export class AgendaHandler {

@@ -8,8 +8,12 @@
  * 1. Un módulo solo entra a otro por su `index.ts` (su API pública).
  * 2. El núcleo compartido (comun, config, database, nucleo/dominio) no
  *    depende de ningún módulo; el dominio, de nada fuera de sí mismo.
- * 3. Nadie depende de la aplicación (app.module, main, lambda).
+ * 3. Nadie depende de la aplicación (app.module, main, lambda y el
+ *    arranque del servicio de notificaciones).
  * 4. No hay ciclos entre módulos.
+ * 5. El servicio de notificaciones corre aparte: desde sus puntos de
+ *    entrada solo se alcanza notificaciones y el núcleo compartido, nunca
+ *    un módulo del monolito.
  *
  * Los `*.spec.ts` quedan fuera: una prueba puede mirar por dentro.
  */
@@ -25,8 +29,17 @@ export const NUCLEO_COMPARTIDO = [
   'nucleo/dominio',
 ] as const;
 
-/** La raíz de composición: arma la app con los módulos. */
-const APLICACION = new Set(['(raíz)', 'lambda']);
+/** Las raíces de composición: arman cada app con sus módulos. */
+const APLICACION = new Set(['(raíz)', 'lambda', 'servicio-notificaciones']);
+
+/** Los puntos de entrada del servicio de notificaciones (relativos a src/). */
+export const ENTRADAS_DEL_SERVICIO = [
+  'servicio-notificaciones/main.ts',
+  'servicio-notificaciones/lambda.ts',
+];
+
+/** Los únicos módulos que el servicio puede alcanzar, además del núcleo. */
+const MODULOS_DEL_SERVICIO = new Set(['modulos/notificaciones']);
 
 /** Orden alfabético estable, igual en cualquier entorno. */
 const alfabetico = (a: string, b: string) => a.localeCompare(b);
@@ -76,11 +89,15 @@ function archivosTs(carpeta: string): string[] {
   });
 }
 
-const IMPORT_RELATIVO = /(?:import|export)[^'";]*?from\s+['"](\.[^'"]+)['"]/g;
+// `import … from './x.js'`, `export … from './x.js'` e `import('./x.js')`.
+const IMPORT_RELATIVO =
+  /(?:(?:import|export)[^'";]*?from\s+|import\(\s*)['"](\.[^'"]+)['"]/g;
 
 export function analizar(src: string): Analisis {
   const raiz = resolve(src);
   const dependencias: Dependencia[] = [];
+  // Todos los imports, también los de dentro de un mismo módulo.
+  const importsPorArchivo = new Map<string, string[]>();
   const modulos = new Set<string>();
 
   for (const ruta of archivosTs(raiz)) {
@@ -96,6 +113,10 @@ export function analizar(src: string): Analisis {
       );
       const importado = posix(relative(raiz, destino));
       const hacia = moduloDe(importado);
+      importsPorArchivo.set(archivo, [
+        ...(importsPorArchivo.get(archivo) ?? []),
+        importado,
+      ]);
       if (hacia !== desde) {
         dependencias.push({ desde, hacia, archivo, importado });
       }
@@ -126,7 +147,10 @@ export function analizar(src: string): Analisis {
       );
     }
   }
-  violaciones.push(...ciclos(dependencias));
+  violaciones.push(
+    ...ciclos(dependencias),
+    ...fugasDelServicio(importsPorArchivo),
+  );
 
   return { modulos: [...modulos].sort(alfabetico), dependencias, violaciones };
 }
@@ -158,6 +182,38 @@ function ciclos(dependencias: Dependencia[]): string[] {
   };
   for (const modulo of grafo.keys()) visitar(modulo, []);
   return [...encontrados].sort(alfabetico);
+}
+
+/**
+ * Lo que el servicio de notificaciones alcanza, import tras import, desde
+ * sus puntos de entrada: cada módulo del monolito que aparezca entraría en
+ * su paquete y en su proceso.
+ */
+function fugasDelServicio(imports: Map<string, string[]>): string[] {
+  const visitados = new Set<string>();
+  const fugas: string[] = [];
+  const pendientes = ENTRADAS_DEL_SERVICIO.map((entrada) => [entrada]);
+  while (pendientes.length > 0) {
+    const camino = pendientes.shift()!;
+    const archivo = camino.at(-1)!;
+    if (visitados.has(archivo)) continue;
+    visitados.add(archivo);
+    const modulo = moduloDe(archivo);
+    if (
+      !esCompartido(modulo) &&
+      !esAplicacion(modulo) &&
+      !MODULOS_DEL_SERVICIO.has(modulo)
+    ) {
+      fugas.push(
+        `el servicio de notificaciones alcanza ${modulo}: ${camino.join(' -> ')}`,
+      );
+      continue;
+    }
+    for (const importado of imports.get(archivo) ?? []) {
+      pendientes.push([...camino, importado]);
+    }
+  }
+  return fugas.sort(alfabetico);
 }
 
 /** Grafo de módulos en Mermaid, sin el núcleo compartido (lo usan todos). */

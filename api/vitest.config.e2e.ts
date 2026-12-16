@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
@@ -20,6 +21,9 @@ export default defineConfig({
       FESTIVOS_SINCRONIZAR_AL_ARRANCAR: 'false',
       // Las pruebas ejecutan el relay del outbox cuando lo necesitan.
       OUTBOX_RELAY: 'off',
+      // El secreto con que el monolito firma los eventos y el servicio de
+      // notificaciones los verifica: uno nuevo en cada corrida.
+      NOTIFICACIONES_SECRETO: `whsec_${randomBytes(32).toString('base64')}`,
     },
   },
 });
