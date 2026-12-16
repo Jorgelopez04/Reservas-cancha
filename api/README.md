@@ -216,7 +216,7 @@ Los correos los envía el **servicio de notificaciones**, un proceso aparte de l
 
 1. La transacción que produce el hecho (pago aprobado, cancelación, deuda nueva…) despacha también un evento con `@nestjs/webhooks`, con los datos que necesita el correo: nombre y correo del cliente, cancha, horas, montos (`src/comun/avisos/contrato.ts`). Si la transacción se revierte, el evento no existe.
 2. Después del commit, la API envía el evento al servicio (`POST /eventos`, por defecto en `http://127.0.0.1:3001`), firmado con `NOTIFICACIONES_SECRETO` (Standard Webhooks). Si el servicio no responde, reintenta con espera creciente durante unos dos días.
-3. El servicio verifica la firma, descarta los ids que ya recibió y guarda el evento en su propio outbox (`notificaciones_outbox`). Su relay lo entrega a los handlers de `src/modulos/notificaciones/`.
+3. El servicio verifica la firma, valida los datos con el esquema de su tipo en el contrato (si no cumplen responde 422 y el monolito reintenta), descarta los ids que ya recibió y guarda el evento en su propio outbox (`notificaciones_outbox`). Su relay lo entrega a los handlers de `src/modulos/notificaciones/`.
 4. El handler arma el correo solo con los datos del evento: notificaciones no lee las tablas de reservas, pagos ni deudas. Cada correo cuenta lo que pasó en su momento (consistencia eventual, ver `docs/arquitectura-modulos.md`).
 
 | Correo | Cuándo |

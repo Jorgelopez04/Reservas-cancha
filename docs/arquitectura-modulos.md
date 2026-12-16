@@ -139,7 +139,7 @@ Antes, cada correo volvía a leer la reserva o la deuda justo antes de enviarse,
 
 **Consistencia eventual, aceptada a propósito.** Cada correo cuenta lo que pasó en su momento. Si se paga y el administrador cancela segundos después, al cliente le llegan la confirmación y después la cancelación (los eventos de una misma reserva salen en orden). Un recordatorio de pago ya encolado sale aunque el pago llegue segundos después; uno que todavía no se encolaba se anula. Es el comportamiento normal de un sistema por eventos, y es lo que permite separarlo sin que dependa de que el monolito responda.
 
-**El contrato es público.** Cambiar la forma de un evento obliga a actualizar juntos al que lo publica y al que lo consume. Agregar un campo opcional no rompe a nadie.
+**El contrato es público.** Cambiar la forma de un evento obliga a actualizar juntos al que lo publica y al que lo consume. Agregar un campo opcional no rompe a nadie. Desde el paso 24 cada evento tiene un esquema que se valida en la entrada del servicio (ver más abajo).
 
 ## Servicio de notificaciones (paso 23)
 
@@ -172,4 +172,14 @@ flowchart LR
 
 **En desarrollo** son dos procesos: `npm run start:dev` (la API, que compila todo) y, en otra terminal, `npm run start:notificaciones:dev` (el servicio, en el puerto 3001). Los dos leen `api/.env`. **En AWS** son dos funciones más con el mismo paquete (`infra/notificaciones.tf`), con su propio rol y su propia ruta de secretos en SSM (`/reservas/notificaciones`): el servicio no puede leer las llaves de pagos ni de Anthropic, ni el monolito las suyas.
 
-**En las pruebas** corren las dos apps sobre el mismo PGlite. El transporte de webhooks del monolito no sale a la red: entrega cada webhook al servicio de prueba con su firma, y el servicio responde como en producción. `test/servicio-notificaciones.e2e-spec.ts` prueba la entrada del servicio (firma, repetidos, tipos desconocidos, desorden) y el registro del destino.
+**En las pruebas** corren las dos apps sobre el mismo PGlite. El transporte de webhooks del monolito no sale a la red: entrega cada webhook al servicio de prueba con su firma, y el servicio responde como en producción. `test/servicio-notificaciones.e2e-spec.ts` prueba la entrada del servicio (firma, repetidos, contrato, desorden) y el registro del destino.
+
+## Contrato de eventos validado (paso 24)
+
+Separar el servicio dejó un hueco: la firma prueba que el evento viene del monolito, pero no que tenga la forma que el servicio espera. Un cambio en uno de los dos lados podía llegar a producción y fallar después, dentro de un handler, con un error difícil de rastrear.
+
+- **Una sola fuente de verdad.** `comun/avisos/contrato.ts` define un esquema de Zod por tipo de evento (`ESQUEMAS_DE_EVENTO`): ids como UUID, fechas como instantes ISO 8601, montos no negativos, la devolución sin pago siempre en 0. Los tipos de TypeScript que usan el `Notificador` y los handlers salen de esos esquemas (`z.infer`), así que el código y la validación no pueden separarse.
+- **El servicio valida en la entrada.** Después de verificar la firma, `POST /eventos` lee el evento con `leerEvento`. Si no cumple, o si su tipo no existe, responde 422 con los campos que fallaron (solo las rutas y el motivo, nunca los valores, que pueden ser datos personales) y no marca el id como recibido. Lo que el contrato no conoce se descarta antes de guardar.
+- **El 422 es para que el monolito reintente.** `@nestjs/webhooks` reintenta toda respuesta fuera de 2xx. Si el monolito sale con un evento nuevo antes que el servicio, sus entregas esperan y se completan cuando el servicio se actualiza; si el problema no se arregla, la entrega termina como fallida en el monolito, a la vista, en vez de perderse. Antes, un tipo desconocido recibía 204 y desaparecía.
+- **Versiones.** Agregar un campo opcional es compatible: un servicio con el esquema anterior lo descarta. Quitar un campo, volverlo obligatorio o cambiar su tipo no lo es: eso es un tipo nuevo con sufijo de versión (`reserva.creada.v2`), y el monolito sigue publicando el anterior hasta que el servicio deje de usarlo.
+- **Prueba de contrato del lado del monolito.** En las e2e, el transporte de prueba registra cada entrega y lo que respondió el servicio. Al cerrar, toda suite falla si el servicio rechazó algún evento que el monolito publicó, y `correos.e2e-spec.ts` comprueba además que sus flujos publican los siete tipos del contrato y que el servicio los aceptó todos.
