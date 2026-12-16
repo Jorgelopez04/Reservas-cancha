@@ -7,7 +7,11 @@ import 'estado/tema_preferido.dart';
 import 'rutas/router.dart';
 
 class AppReservas extends ConsumerWidget {
-  const AppReservas({super.key});
+  const AppReservas({super.key, this.envoltura});
+
+  /// Lo que se pone alrededor de cada pantalla, dentro de la app (con su
+  /// tema y su idioma). Solo lo usa el modo demo, para su barra.
+  final TransitionBuilder? envoltura;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -22,6 +26,7 @@ class AppReservas extends ConsumerWidget {
       locale: const Locale('es', 'CO'),
       supportedLocales: const [Locale('es', 'CO'), Locale('es')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      builder: envoltura,
     );
   }
 }

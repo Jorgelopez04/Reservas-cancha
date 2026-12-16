@@ -1,0 +1,68 @@
+# Publica el modo demo de la app (lib/main_demo.dart) en GitHub Pages: la
+# app completa con datos de muestra, sin backend ni secretos. Corre en cada
+# push a main que toque la app, o a mano.
+#
+# Necesita GitHub Pages activado con la fuente "GitHub Actions"
+# (Settings → Pages → Build and deployment → Source).
+name: Demo en GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - '.github/workflows/demo.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Una publicación a la vez; la que está en curso termina.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  compilar:
+    name: Compilar el demo
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: 3.44.8
+          channel: stable
+          cache: true
+
+      - run: flutter pub get --enforce-lockfile
+
+      # Pages sirve el sitio en /<repositorio>/: las rutas de la app van
+      # después de #, así que recargar cualquier pantalla funciona.
+      - name: Compilar la web (modo demo)
+        run: >-
+          flutter build web -t lib/main_demo.dart --no-wasm-dry-run
+          --base-href "/${{ github.event.repository.name }}/"
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: app/build/web
+
+  publicar:
+    name: Publicar en GitHub Pages
+    needs: compilar
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publicacion.outputs.page_url }}
+    steps:
+      - id: publicacion
+        uses: actions/deploy-pages@v5
