@@ -6,6 +6,8 @@ Plataforma de reservas de escenarios deportivos con asistente de IA. Proyecto de
 
 > Las cuatro fases están programadas. Falta solo desplegar en AWS (fase 3), que espera a tener la cuenta.
 
+**[Probar la demo](https://jorgelopez04.github.io/Reservas-cancha/)**: la app web completa con datos de muestra, sin cuenta. La barra de arriba cambia entre los tres roles (cliente, coordinador y admin). No tiene backend: la API, la IA y los correos reales se ven en el código, las pruebas y el CI.
+
 ## Estructura del repositorio
 
 | Carpeta | Contenido |
@@ -63,6 +65,8 @@ Plataforma de reservas de escenarios deportivos con asistente de IA. Proyecto de
 Cada PR hacia `main` corre en GitHub Actions (`.github/workflows/ci.yml`): formato, lint, compilación, pruebas unitarias y e2e y paquete de Lambda de la API; formato, análisis, pruebas y compilación web de la app; y `terraform fmt`, `terraform validate` y el escaneo de seguridad de Checkov de la infraestructura. No usa secretos: las e2e levantan PostgreSQL en memoria (PGlite) con las migraciones. Las pruebas de concurrencia necesitan Supabase y se corren a mano con `npm run test:concurrencia`.
 
 El despliegue (`.github/workflows/despliegue.yml`) entra a AWS por OIDC, sin llaves guardadas: `terraform plan` en cada PR y `terraform apply` más la publicación de la app web en cada push a `main`. Está listo pero apagado hasta que el repositorio tenga las variables de AWS; ver [`infra/README.md`](infra/README.md#pipeline).
+
+La demo (`.github/workflows/demo.yml`) compila el modo demo de la app y lo publica en GitHub Pages en cada push a `main` que toque `app/`. No usa secretos ni cuesta nada.
 
 ## Decisiones
 

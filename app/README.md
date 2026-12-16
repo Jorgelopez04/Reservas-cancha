@@ -38,13 +38,13 @@ El puerto fijo `5000` importa: es la dirección a la que vuelve Wompi después d
 
 ## Modo demo
 
-Para revisar el diseño o mostrar el proyecto sin API ni cuenta:
+Para revisar el diseño o mostrar el proyecto sin API ni cuenta. Está publicado en [GitHub Pages](https://jorgelopez04.github.io/Reservas-cancha/) (`.github/workflows/demo.yml`), y en local:
 
 ```bash
 flutter run -d chrome --web-port 5001 -t lib/main_demo.dart
 ```
 
-Arranca con una sesión de muestra y una API falsa en memoria (`lib/demo/api_demo.dart`) con reservas, turnos y una deuda cuyas fechas se calculan a partir de hoy. Se puede reservar y pagar con el checkout de prueba. Con `?entrar` al final de la dirección (`http://localhost:5001/?entrar`) arranca en la pantalla de entrar; ahí el formulario no funciona porque no hay Supabase. Con `?rol=coordinador` o `?rol=admin` (`http://localhost:5001/?rol=admin`) entra con ese rol y datos de muestra de agenda, daños, deudas, reembolsos, canchas, festivos y usuarios. El asistente del modo demo no usa IA: responde con un guion a unas pocas frases (qué hay libre, precios, mis reservas, cancelar) y devuelve las mismas tarjetas que el real. Nada del modo demo entra en la app real: solo lo usa `main_demo.dart`.
+Arranca con una sesión de muestra y una API falsa en memoria (`lib/demo/api_demo.dart`) con reservas, turnos y una deuda cuyas fechas se calculan a partir de hoy. Se puede reservar y pagar con el checkout de prueba. Con `?entrar` al final de la dirección (`http://localhost:5001/?entrar`) arranca en la pantalla de entrar; ahí el formulario no funciona porque no hay Supabase. Una barra arriba cambia de rol (cliente, coordinador o admin) sin recargar, y con `?rol=coordinador` o `?rol=admin` (`http://localhost:5001/?rol=admin`) arranca con ese rol y datos de muestra de agenda, daños, deudas, reembolsos, canchas, festivos y usuarios. El asistente del modo demo no usa IA: responde con un guion a unas pocas frases (qué hay libre, precios, mis reservas, cancelar) y devuelve las mismas tarjetas que el real. Nada del modo demo entra en la app real: solo lo usa `main_demo.dart`.
 
 ## Pruebas y análisis
 
@@ -66,7 +66,7 @@ flutter test
 | `lib/estado/` | Providers de Riverpod y la lógica de selección de turnos |
 | `lib/rutas/` | Navegación con go_router; sin sesión, todo lleva a `/entrar`, y cada rol solo llega a sus pantallas |
 | `lib/componentes/` | Piezas reutilizables: deportes y sus superficies, cancha dibujada, balón con física, botón de mantener, precio que rueda, boleto |
-| `lib/demo/` | La API falsa del modo demo |
+| `lib/demo/` | La API falsa del modo demo y su barra para cambiar de rol |
 | `lib/pantallas/` | Entrar, inicio, reservar, asistente, boletos, cuenta y pago; en `gestion/`, el panel del coordinador y del admin |
 
 ## Diseño
