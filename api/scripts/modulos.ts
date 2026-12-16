@@ -147,8 +147,10 @@ export function analizar(src: string): Analisis {
       );
     }
   }
-  violaciones.push(...ciclos(dependencias));
-  violaciones.push(...fugasDelServicio(importsPorArchivo));
+  violaciones.push(
+    ...ciclos(dependencias),
+    ...fugasDelServicio(importsPorArchivo),
+  );
 
   return { modulos: [...modulos].sort(alfabetico), dependencias, violaciones };
 }

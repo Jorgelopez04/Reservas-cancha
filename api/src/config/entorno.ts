@@ -149,82 +149,95 @@ export const variablesDeEntorno = z.object({
   WEBHOOKS_PERMITIR_LOCAL: z.stringbool().optional(),
 });
 
-/** Variables de la API, validadas al arrancar. */
-export const esquemaEntorno = variablesDeEntorno.superRefine((entorno, ctx) => {
-  const llaves = [
-    'WOMPI_LLAVE_PUBLICA',
-    'WOMPI_LLAVE_PRIVADA',
-    'WOMPI_SECRETO_EVENTOS',
-    'WOMPI_SECRETO_INTEGRIDAD',
-  ] as const;
+type Variables = z.infer<typeof variablesDeEntorno>;
 
-  if (entorno.NODE_ENV === 'production' && !entorno.RESEND_API_KEY) {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['RESEND_API_KEY'],
-      message: 'Obligatoria en producción: sin ella no salen los correos',
+/** Una variable que no cumple una regla que depende de otras. */
+interface Problema {
+  variable: keyof Variables;
+  mensaje: string;
+}
+
+const LLAVES_WOMPI = [
+  'WOMPI_LLAVE_PUBLICA',
+  'WOMPI_LLAVE_PRIVADA',
+  'WOMPI_SECRETO_EVENTOS',
+  'WOMPI_SECRETO_INTEGRIDAD',
+] as const;
+
+/** Lo que producción exige además de lo de siempre. */
+function problemasDeProduccion(entorno: Variables): Problema[] {
+  const problemas: Problema[] = [];
+  if (!entorno.RESEND_API_KEY) {
+    problemas.push({
+      variable: 'RESEND_API_KEY',
+      mensaje: 'Obligatoria en producción: sin ella no salen los correos',
     });
   }
-
-  if (entorno.NODE_ENV === 'production') {
-    if (entorno.WEBHOOKS_PERMITIR_LOCAL) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['WEBHOOKS_PERMITIR_LOCAL'],
-        message:
-          'En producción los webhooks solo van a destinos https públicos',
-      });
-    }
-    if (!entorno.NOTIFICACIONES_URL.startsWith('https://')) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['NOTIFICACIONES_URL'],
-        message: 'En producción el servicio de notificaciones va por https',
-      });
-    }
-  }
-
-  if (entorno.NODE_ENV === 'production' && !entorno.SUPABASE_SECRET_KEY) {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['SUPABASE_SECRET_KEY'],
-      message:
+  if (!entorno.SUPABASE_SECRET_KEY) {
+    problemas.push({
+      variable: 'SUPABASE_SECRET_KEY',
+      mensaje:
         'Obligatoria en producción: las fotos de daños van a Supabase Storage',
     });
   }
-
-  if (entorno.PAGOS_PASARELA === 'wompi') {
-    for (const llave of llaves) {
-      if (!entorno[llave]) {
-        ctx.addIssue({
-          code: 'custom',
-          path: [llave],
-          message: 'Obligatoria cuando PAGOS_PASARELA=wompi',
-        });
-      }
-    }
-  }
-
   // La pasarela simulada aprueba pagos sin cobrar: nunca en producción.
-  if (entorno.NODE_ENV === 'production' && entorno.PAGOS_PASARELA !== 'wompi') {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['PAGOS_PASARELA'],
-      message: 'En producción la pasarela debe ser wompi',
+  if (entorno.PAGOS_PASARELA !== 'wompi') {
+    problemas.push({
+      variable: 'PAGOS_PASARELA',
+      mensaje: 'En producción la pasarela debe ser wompi',
     });
   }
+  if (entorno.WEBHOOKS_PERMITIR_LOCAL) {
+    problemas.push({
+      variable: 'WEBHOOKS_PERMITIR_LOCAL',
+      mensaje: 'En producción los webhooks solo van a destinos https públicos',
+    });
+  }
+  if (!entorno.NOTIFICACIONES_URL.startsWith('https://')) {
+    problemas.push({
+      variable: 'NOTIFICACIONES_URL',
+      mensaje: 'En producción el servicio de notificaciones va por https',
+    });
+  }
+  return problemas;
+}
 
-  // Fuera de producción no se cobra dinero real.
-  if (entorno.NODE_ENV !== 'production') {
-    for (const llave of llaves) {
-      if (entorno[llave] && /(^|_)prod_/.test(entorno[llave])) {
-        ctx.addIssue({
-          code: 'custom',
-          path: [llave],
-          message: 'Fuera de producción usa las llaves de sandbox (test)',
-        });
-      }
+/** Las llaves de Wompi: completas con Wompi, y de sandbox fuera de producción. */
+function problemasDeWompi(entorno: Variables): Problema[] {
+  const problemas: Problema[] = [];
+  for (const llave of LLAVES_WOMPI) {
+    const valor = entorno[llave];
+    if (entorno.PAGOS_PASARELA === 'wompi' && !valor) {
+      problemas.push({
+        variable: llave,
+        mensaje: 'Obligatoria cuando PAGOS_PASARELA=wompi',
+      });
     }
+    // Fuera de producción no se cobra dinero real.
+    if (
+      entorno.NODE_ENV !== 'production' &&
+      valor &&
+      /(^|_)prod_/.test(valor)
+    ) {
+      problemas.push({
+        variable: llave,
+        mensaje: 'Fuera de producción usa las llaves de sandbox (test)',
+      });
+    }
+  }
+  return problemas;
+}
+
+/** Variables de la API, validadas al arrancar. */
+export const esquemaEntorno = variablesDeEntorno.superRefine((entorno, ctx) => {
+  const problemas = [
+    ...(entorno.NODE_ENV === 'production'
+      ? problemasDeProduccion(entorno)
+      : []),
+    ...problemasDeWompi(entorno),
+  ];
+  for (const { variable, mensaje } of problemas) {
+    ctx.addIssue({ code: 'custom', path: [variable], message: mensaje });
   }
 });
 

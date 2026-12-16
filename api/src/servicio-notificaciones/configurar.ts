@@ -1,5 +1,4 @@
-import type { INestApplication } from '@nestjs/common';
-import type { NestApplicationOptions } from '@nestjs/common';
+import type { INestApplication, NestApplicationOptions } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
 import { opcionesDeArranque } from '../arranque.js';

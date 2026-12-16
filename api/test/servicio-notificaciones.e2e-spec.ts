@@ -18,6 +18,7 @@ import { type AppDePrueba, crearAppDePrueba } from './soporte/app-de-prueba.js';
  * destino quede registrado como dice el entorno.
  */
 const SECRETO = process.env.NOTIFICACIONES_SECRETO!;
+const alfabetico = (a: string, b: string) => a.localeCompare(b);
 const AHORA = new Date('2027-03-10T15:00:00Z');
 
 function deudaCreada(deudaId: string): PayloadDe<typeof TEMAS.deudaCreada> {
@@ -149,8 +150,8 @@ describe('Servicio de notificaciones (e2e)', () => {
         url: process.env.NOTIFICACIONES_URL ?? 'http://127.0.0.1:3001/eventos',
         enabled: true,
       });
-      expect([...destino.eventTypes].sort()).toEqual(
-        [...TIPOS_DE_EVENTO].sort(),
+      expect([...destino.eventTypes].sort(alfabetico)).toEqual(
+        [...TIPOS_DE_EVENTO].sort(alfabetico),
       );
       expect(await endpoints().getSecret(destino.id, alcance)).toBe(SECRETO);
     });

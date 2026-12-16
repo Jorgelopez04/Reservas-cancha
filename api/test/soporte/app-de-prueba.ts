@@ -137,6 +137,14 @@ export function crearAlmacenDePrueba() {
   });
 }
 
+/** Repite `vuelta` hasta que no haga nada; falla si no termina. */
+async function hastaVaciar(vuelta: () => Promise<number>) {
+  for (let i = 0; i < 20; i++) {
+    if ((await vuelta()) === 0) return;
+  }
+  throw new Error('La cola no se vació en 20 vueltas');
+}
+
 /**
  * El servicio de notificaciones, en el mismo PGlite y con el mismo reloj que
  * el monolito. Los correos quedan en `correos` en vez de ir a Resend.
@@ -246,14 +254,6 @@ export async function crearAppDePrueba<
       await pg.query('update perfiles set rol = $1 where id = $2', [rol, id]);
     }
     return { id, email, token: await emisor.firmar(id) };
-  }
-
-  /** Repite `vuelta` hasta que no haga nada; falla si no termina. */
-  async function hastaVaciar(vuelta: () => Promise<number>) {
-    for (let i = 0; i < 20; i++) {
-      if ((await vuelta()) === 0) return;
-    }
-    throw new Error('La cola no se vació en 20 vueltas');
   }
 
   /**
