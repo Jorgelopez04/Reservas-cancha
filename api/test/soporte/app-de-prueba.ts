@@ -35,6 +35,7 @@ import {
   type ModeloAsistente,
   type PedidoAlModelo,
 } from '../../src/modulos/asistente/modelo.js';
+import type { CuerpoDelEvento } from '../../src/comun/avisos/contrato.js';
 import { RELOJ, type Reloj } from '../../src/comun/reloj.js';
 import {
   configurarServicio,
@@ -177,12 +178,27 @@ async function crearServicioDePrueba(
  * de prueba por su ruta, con los mismos encabezados y el mismo cuerpo
  * firmado, y el servicio responde como lo haría en producción.
  */
-function webhooksHacia(servicio: INestApplication<App>) {
+/** Un evento que el monolito le entregó al servicio, y lo que respondió. */
+export interface EventoEntregado {
+  tipo: string;
+  estado: number;
+  respuesta: string;
+}
+
+function webhooksHacia(
+  servicio: INestApplication<App>,
+  entregados: EventoEntregado[],
+) {
   return new InMemoryWebhookTransport().respondWith(async (peticion) => {
     const respuesta = await request(servicio.getHttpServer())
       .post(new URL(peticion.url).pathname)
       .set(peticion.headers)
       .send(peticion.body);
+    entregados.push({
+      tipo: (JSON.parse(peticion.body) as CuerpoDelEvento).type,
+      estado: respuesta.status,
+      respuesta: respuesta.text,
+    });
     return {
       statusCode: respuesta.status,
       headers: respuesta.headers as Record<string, string>,
@@ -210,7 +226,8 @@ export async function crearAppDePrueba<
   const modelo = new ModeloFalso();
   const db = drizzle({ client: pg });
   const servicio = await crearServicioDePrueba(db, reloj, correos);
-  const avisos = webhooksHacia(servicio);
+  const entregados: EventoEntregado[] = [];
+  const avisos = webhooksHacia(servicio, entregados);
 
   const modulo = await Test.createTestingModule({
     imports: [AppModule],
@@ -282,10 +299,22 @@ export async function crearAppDePrueba<
     });
   }
 
+  /**
+   * Cierra todo y, como prueba de contrato del lado del monolito, falla si
+   * el servicio rechazó algún evento que el monolito publicó en la prueba.
+   */
   async function cerrar() {
     await app.close();
     await servicio.close();
     if (!pg.closed) await pg.close();
+    const rechazados = entregados.filter((e) => e.estado !== 204);
+    if (rechazados.length > 0) {
+      throw new Error(
+        `El servicio rechazó eventos del monolito:\n${rechazados
+          .map((e) => `${e.tipo} (${e.estado}): ${e.respuesta}`)
+          .join('\n')}`,
+      );
+    }
   }
 
   return {
@@ -298,6 +327,7 @@ export async function crearAppDePrueba<
     correos,
     servicio,
     avisos,
+    entregados,
     modelo,
     enviarAvisos,
     entregarCorreos,

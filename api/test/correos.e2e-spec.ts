@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { MailProviderError } from '@nestjs/mail';
 import { OutboxDeadLetters, OutboxRelay } from '@nestjs/outbox';
+import { TIPOS_DE_EVENTO } from '../src/comun/avisos/contrato.js';
 import { TareasDeudas } from '../src/modulos/deudas/tareas-deudas.js';
 import { Recordatorios } from '../src/modulos/notificaciones/recordatorios.js';
 import { ReembolsosService } from '../src/modulos/pagos/reembolsos.service.js';
@@ -337,7 +338,7 @@ describe('Correos (e2e)', () => {
       ]);
     });
 
-    it('deuda: aviso al nacer, recordatorio 24 horas antes y correo de la multa', async () => {
+    it('deuda: aviso al nacer, recordatorio 24 horas antes, correo de la multa y nada más al pagarla', async () => {
       const ivan = await deudaPorDano('Ivan', '13:00', 100_000);
       await prueba.entregarCorreos();
       // La confirmación de la reserva y el cobro tienen claves distintas:
@@ -367,6 +368,17 @@ describe('Correos (e2e)', () => {
         'Tu deuda venció: se sumó la multa',
       ]);
       expect(buzon(ivan.email).at(-1)!.text).toMatch(/120\.000/);
+
+      // Pagarla anula su agenda y no envía otro correo.
+      await http()
+        .post(`/api/deudas/${ivan.deudaId}/pago-efectivo`)
+        .set(como(admin.token))
+        .expect(200);
+      await prueba.entregarCorreos();
+      expect(prueba.entregados).toContainEqual(
+        expect.objectContaining({ tipo: 'deuda.pagada', estado: 204 }),
+      );
+      expect(buzon(ivan.email)).toHaveLength(4);
     });
   });
 
@@ -420,5 +432,15 @@ describe('Correos (e2e)', () => {
       expect(correo.html).not.toContain('<img');
       expect(correo.html).toContain('&lt;img src=x onerror=alert(1)&gt;');
     });
+  });
+
+  // Prueba de contrato del lado del monolito: los flujos de arriba publican
+  // cada tipo de evento, y el servicio los aceptó todos con su esquema.
+  // (`cerrar` además falla si el servicio rechazó alguno.)
+  it('cada tipo de evento del contrato llegó al servicio y lo cumplió', () => {
+    const aceptados = new Set(
+      prueba.entregados.filter((e) => e.estado === 204).map((e) => e.tipo),
+    );
+    expect(TIPOS_DE_EVENTO.filter((tipo) => !aceptados.has(tipo))).toEqual([]);
   });
 });

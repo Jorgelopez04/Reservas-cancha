@@ -122,10 +122,57 @@ describe('Servicio de notificaciones (e2e)', () => {
     expect(await enOutbox(deudaId)).toEqual([]);
   });
 
-  it('ignora un tipo que no conoce, sin pedir que lo reenvíen', async () => {
+  it('rechaza con 422 un tipo que no conoce, para que el monolito lo reintente', async () => {
     const deudaId = randomUUID();
-    await enviar('deuda.inventada', { deudaId }).expect(204);
+    await enviar('deuda.inventada', { deudaId }).expect(422);
     expect(await enOutbox(deudaId)).toEqual([]);
+  });
+
+  it('rechaza datos que no cumplen el contrato, sin mostrar sus valores, y acepta el reintento corregido', async () => {
+    const deudaId = randomUUID();
+    const id = `msg_${randomUUID()}`;
+    const malo = deudaCreada(deudaId);
+    const { deuda } = malo;
+
+    const respuesta = await enviar(
+      TEMAS.deudaCreada,
+      {
+        ...malo,
+        cliente: { nombre: 'Lu' },
+        deuda: { ...deuda, monto: -5, venceEn: 'el martes' },
+      },
+      { id },
+    ).expect(422);
+    expect(
+      (respuesta.body as { problemas: string[] }).problemas.toSorted(
+        alfabetico,
+      ),
+    ).toEqual([
+      'cliente.email: invalid_type',
+      'deuda.monto: too_small',
+      'deuda.venceEn: invalid_format',
+    ]);
+    expect(respuesta.text).not.toContain('el martes');
+    expect(await enOutbox(deudaId)).toEqual([]);
+
+    // El rechazo no marcó el id como recibido: el mismo mensaje, ya bien
+    // formado, se guarda.
+    await enviar(TEMAS.deudaCreada, malo, { id }).expect(204);
+    expect(await enOutbox(deudaId)).toEqual(['deuda.creada']);
+  });
+
+  it('guarda solo los campos del contrato: los que no conoce se descartan', async () => {
+    const deudaId = randomUUID();
+    await enviar(TEMAS.deudaCreada, {
+      ...deudaCreada(deudaId),
+      campoNuevo: 'de una versión más reciente del monolito',
+    }).expect(204);
+
+    const { rows } = await prueba.pg.query<{ payload: object }>(
+      `select payload from notificaciones_outbox.messages where key = $1`,
+      [deudaId],
+    );
+    expect(rows[0].payload).toEqual(deudaCreada(deudaId));
   });
 
   it('no depende del orden: una deuda pagada antes de que llegue su creación no recibe recordatorio', async () => {
